@@ -1,8 +1,8 @@
 //! All SQL lives here. No SQL string should appear outside this module.
 
 use crate::dto::{
-    AppAggregate, BrowserProfileRow, Dashboard, DayFocus, FocusFilterOptions, FocusGroup,
-    FocusGroupInput, FocusGroupRule, FocusGroupSummaryRow, FocusSummaryRow, FocusTimeline,
+    AppAggregate, BrowserProfileRow, Dashboard, DayFocus, FocusBreakdownRow, FocusFilterOptions,
+    FocusGroup, FocusGroupInput, FocusGroupRule, FocusGroupSummaryRow, FocusSummaryRow, FocusTimeline,
     FocusTimelinePoint, FocusTimelineSeries, MetricPoint, NetPoint, NetTotals, Panel, PanelInput,
     TitleFocusRow, UrlRow, WindowFocusRow,
 };
@@ -445,6 +445,86 @@ pub fn window_focus_summary(
             app_id,
             name,
             title,
+            focus_secs,
+            color,
+        })
+        .collect();
+    out.sort_by(|a, b| b.focus_secs.cmp(&a.focus_secs));
+    out.truncate(limit as usize);
+    Ok(out)
+}
+
+/// Top focus rows across all apps, grouped by a chosen `dimension`:
+/// `"title"` (window title), `"url"`, `"exe"` (executable), or `"profile"`
+/// (browser profile). Rows without a value for the chosen dimension (e.g. a
+/// non-browser app under `"url"`) are skipped. Color is taken from the group
+/// matcher on the first session seen for each key.
+pub fn focus_breakdown(
+    conn: &Connection,
+    matcher: &Matcher,
+    dimension: &str,
+    from: i64,
+    to: i64,
+    limit: i64,
+) -> Result<Vec<FocusBreakdownRow>, Error> {
+    use std::collections::HashMap;
+
+    let mut stmt = conn.prepare(
+        "SELECT a.name, a.exe_path, COALESCE(w.title, '(no title)'), f.browser_profile, f.url, f.duration
+         FROM focus_sessions f
+         JOIN apps a ON a.id = f.app_id
+         LEFT JOIN window_titles w ON w.id = f.title_id
+         WHERE f.started_at BETWEEN ?1 AND ?2",
+    )?;
+
+    let rows = stmt.query_map(params![from, to], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, Option<String>>(3)?,
+            r.get::<_, Option<String>>(4)?,
+            r.get::<_, i64>(5)?,
+        ))
+    })?;
+
+    // key -> (label, sublabel, color, total_secs)
+    let mut map: HashMap<String, (String, Option<String>, String, i64)> = HashMap::new();
+    for row in rows {
+        let (name, exe_path, title, profile, url, dur) = row?;
+
+        // (key, label, sublabel) for the chosen dimension; None skips the row.
+        let entry = match dimension {
+            "url" => url
+                .as_ref()
+                .map(|u| (u.clone(), u.clone(), Some(name.clone()))),
+            "exe" => Some((exe_path.clone(), name.clone(), Some(exe_path.clone()))),
+            "profile" => profile
+                .as_ref()
+                .map(|p| (format!("{name}\u{0}{p}"), p.clone(), Some(name.clone()))),
+            // default to title
+            _ => Some((title.clone(), title.clone(), Some(name.clone()))),
+        };
+        let Some((key, label, sublabel)) = entry else {
+            continue;
+        };
+
+        let color = matcher
+            .assign(&name, &title, profile.as_deref(), url.as_deref())
+            .map(|(_, _, c)| c.to_string())
+            .unwrap_or_else(|| UNGROUPED.2.to_string());
+
+        let e = map
+            .entry(key)
+            .or_insert((label, sublabel, color, 0));
+        e.3 += dur;
+    }
+
+    let mut out: Vec<FocusBreakdownRow> = map
+        .into_values()
+        .map(|(label, sublabel, color, focus_secs)| FocusBreakdownRow {
+            label,
+            sublabel,
             focus_secs,
             color,
         })

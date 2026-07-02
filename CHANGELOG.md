@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Focus view breakdown card can now switch between top by title, URL, executable, and browser profile.
+
 ### Changed
 
 - Top window titles bars now use the colour of the matched group instead of the default accent colour.

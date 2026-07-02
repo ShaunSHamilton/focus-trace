@@ -98,6 +98,15 @@ export interface WindowFocusRow {
   color: string;
 }
 
+export type FocusDimension = "title" | "url" | "exe" | "profile";
+
+export interface FocusBreakdownRow {
+  label: string;
+  sublabel: string | null;
+  focusSecs: number;
+  color: string;
+}
+
 export interface FocusTimelineSeries {
   id: number; // title id; 0 = "(no title)", -1 = "Other". In group mode: group id.
   appName: string;

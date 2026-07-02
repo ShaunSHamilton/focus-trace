@@ -5,16 +5,25 @@ import { TimeRangeSelector } from "../components/time-range-selector";
 import { useCommand } from "../hooks/use-command";
 import { COLORS } from "../lib/colors";
 import { formatDuration } from "../lib/format";
-import { appWindowFocus, focusByGroup, focusSummary, windowFocusSummary } from "../lib/ipc";
+import { appWindowFocus, focusBreakdown, focusByGroup, focusSummary } from "../lib/ipc";
 import { RANGES, rangeBounds, type RangeKey } from "../lib/range";
-import type { FocusSummaryRow } from "../lib/types";
+import type { FocusDimension, FocusSummaryRow } from "../lib/types";
 
 type GroupBy = "app" | "group";
+
+const DIMENSIONS: { value: FocusDimension; label: string; card: string; empty: string }[] = [
+  { value: "title", label: "Title", card: "Top window titles", empty: "No window titles recorded in this range." },
+  { value: "url", label: "URL", card: "Top URLs", empty: "No URLs recorded in this range." },
+  { value: "exe", label: "Executable", card: "Top executables", empty: "No focus activity in this range." },
+  { value: "profile", label: "Profile", card: "Top browser profiles", empty: "No browser profiles recorded in this range." },
+];
 
 export function FocusView() {
   const [rangeKey, setRangeKey] = useState<RangeKey>("24h");
   const [groupBy, setGroupBy] = useState<GroupBy>("app");
+  const [dim, setDim] = useState<FocusDimension>("title");
   const range = RANGES.find((r) => r.key === rangeKey)!;
+  const dimMeta = DIMENSIONS.find((d) => d.value === dim)!;
 
   const { data: apps, loading } = useCommand(
     () => {
@@ -34,12 +43,12 @@ export function FocusView() {
     { live: true },
   );
 
-  const { data: titles } = useCommand(
+  const { data: breakdown, loading: breakdownLoading } = useCommand(
     () => {
       const { from, to } = rangeBounds(range.secs);
-      return windowFocusSummary(from, to, 25);
+      return focusBreakdown(dim, from, to, 25);
     },
-    [rangeKey],
+    [rangeKey, dim],
     { live: true },
   );
 
@@ -47,8 +56,8 @@ export function FocusView() {
   const appMax = Math.max(1, ...appRows.map((r) => r.focusSecs));
   const groupRows = groups ?? [];
   const groupMax = Math.max(1, ...groupRows.map((r) => r.focusSecs));
-  const titleRows = titles ?? [];
-  const titleMax = Math.max(1, ...titleRows.map((r) => r.focusSecs));
+  const breakdownRows = breakdown ?? [];
+  const breakdownMax = Math.max(1, ...breakdownRows.map((r) => r.focusSecs));
 
   return (
     <Page
@@ -102,20 +111,34 @@ export function FocusView() {
         </Card>
       )}
 
-      <Card title="Top window titles" className="mt-4">
-        {titleRows.length === 0 && (
-          <p className="text-sm text-neutral-500">No window titles recorded in this range.</p>
+      <Card
+        title={dimMeta.card}
+        className="mt-4"
+        action={<DimensionToggle value={dim} onChange={setDim} />}
+      >
+        {breakdownLoading && !breakdown && (
+          <p className="text-sm text-neutral-500">Loading…</p>
+        )}
+        {!breakdownLoading && breakdownRows.length === 0 && (
+          <p className="text-sm text-neutral-500">{dimMeta.empty}</p>
         )}
         <ul className="flex flex-col gap-2">
-          {titleRows.map((t, i) => (
+          {breakdownRows.map((r, i) => (
             <li key={i} className="flex items-center gap-3">
-              <div className="w-56 shrink-0" title={`${t.name} — ${t.title}`}>
-                <span className="block truncate text-sm text-neutral-200">{t.title}</span>
-                <span className="block truncate text-[11px] text-neutral-500">{t.name}</span>
+              <div
+                className="w-56 shrink-0"
+                title={r.sublabel ? `${r.sublabel} — ${r.label}` : r.label}
+              >
+                <span className="block truncate text-sm text-neutral-200">{r.label}</span>
+                {r.sublabel && (
+                  <span className="block truncate text-[11px] text-neutral-500">
+                    {r.sublabel}
+                  </span>
+                )}
               </div>
-              <Bar fraction={t.focusSecs / titleMax} color={t.color || COLORS.accent} />
+              <Bar fraction={r.focusSecs / breakdownMax} color={r.color || COLORS.accent} />
               <span className="w-20 shrink-0 text-right text-sm tabular-nums text-neutral-300">
-                {formatDuration(t.focusSecs)}
+                {formatDuration(r.focusSecs)}
               </span>
             </li>
           ))}
@@ -202,6 +225,32 @@ function Toggle({ value, onChange }: { value: GroupBy; onChange: (v: GroupBy) =>
   return (
     <div className="inline-flex rounded-lg border border-[#262626] bg-[#0f0f0f] p-0.5 text-xs">
       {opts.map((o) => (
+        <button
+          key={o.value}
+          onClick={() => onChange(o.value)}
+          className={`rounded-md px-2 py-1 transition ${
+            value === o.value
+              ? "bg-[#262626] text-neutral-100"
+              : "text-neutral-500 hover:text-neutral-300"
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function DimensionToggle({
+  value,
+  onChange,
+}: {
+  value: FocusDimension;
+  onChange: (v: FocusDimension) => void;
+}) {
+  return (
+    <div className="inline-flex rounded-lg border border-[#262626] bg-[#0f0f0f] p-0.5 text-xs">
+      {DIMENSIONS.map((o) => (
         <button
           key={o.value}
           onClick={() => onChange(o.value)}

@@ -7,6 +7,8 @@ import type {
   BrowserProfileRow,
   Dashboard,
   DayFocus,
+  FocusBreakdownRow,
+  FocusDimension,
   FocusFilterOptions,
   FocusGroup,
   FocusGroupInput,
@@ -56,6 +58,13 @@ export const appWindowFocus = (
 
 export const windowFocusSummary = (from: number, to: number, limit?: number) =>
   invoke<WindowFocusRow[]>("window_focus_summary", { from, to, limit });
+
+export const focusBreakdown = (
+  dimension: FocusDimension,
+  from: number,
+  to: number,
+  limit?: number,
+) => invoke<FocusBreakdownRow[]>("focus_breakdown", { dimension, from, to, limit });
 
 export const appBrowserProfileFocus = (
   appId: number,

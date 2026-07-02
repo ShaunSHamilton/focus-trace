@@ -39,6 +39,7 @@ pub fn run() {
             commands::app_browser_profile_focus,
             commands::app_url_focus,
             commands::window_focus_summary,
+            commands::focus_breakdown,
             commands::focus_timeline,
             commands::focus_by_day,
             commands::list_focus_groups,

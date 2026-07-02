@@ -137,6 +137,18 @@ pub struct WindowFocusRow {
     pub color: String,
 }
 
+/// One row of a "top by X" breakdown across all apps, where X is a chosen
+/// dimension (window title, URL, executable, or browser profile). `label` is the
+/// primary value; `sublabel` is a secondary line (e.g. the owning app or exe path).
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct FocusBreakdownRow {
+    pub label: String,
+    pub sublabel: Option<String>,
+    pub focus_secs: i64,
+    pub color: String,
+}
+
 // ── Focus timeline (per-window focus over time, bucketed) ─────────────────────
 
 /// One window/title series in the timeline. `id` is the title id; `0` means

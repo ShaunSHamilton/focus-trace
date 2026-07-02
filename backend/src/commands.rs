@@ -2,8 +2,8 @@ use tauri::{AppHandle, State, Window};
 
 use crate::db::queries;
 use crate::dto::{
-    AppAggregate, BrowserProfileRow, Dashboard, DayFocus, FocusFilterOptions, FocusGroup,
-    FocusGroupInput, FocusGroupSummaryRow, FocusSummaryRow, FocusTimeline, LiveSnapshot,
+    AppAggregate, BrowserProfileRow, Dashboard, DayFocus, FocusBreakdownRow, FocusFilterOptions,
+    FocusGroup, FocusGroupInput, FocusGroupSummaryRow, FocusSummaryRow, FocusTimeline, LiveSnapshot,
     MetricPoint, NetPoint, NetTotals, PanelInput, TitleFocusRow, UrlRow, WindowFocusRow,
 };
 use crate::error::Error;
@@ -134,6 +134,21 @@ pub fn window_focus_summary(
     let conn = state.db.lock().unwrap();
     let matcher = Matcher::build(&queries::list_focus_groups(&conn)?);
     queries::window_focus_summary(&conn, &matcher, from, to, limit.unwrap_or(50))
+}
+
+/// Top focus rows across all apps grouped by `dimension`: "title", "url",
+/// "exe" (executable), or "profile" (browser profile).
+#[tauri::command]
+pub fn focus_breakdown(
+    state: State<'_, AppState>,
+    dimension: String,
+    from: i64,
+    to: i64,
+    limit: Option<i64>,
+) -> Result<Vec<FocusBreakdownRow>, Error> {
+    let conn = state.db.lock().unwrap();
+    let matcher = Matcher::build(&queries::list_focus_groups(&conn)?);
+    queries::focus_breakdown(&conn, &matcher, &dimension, from, to, limit.unwrap_or(50))
 }
 
 /// Per-window focus split across time buckets over a range (for the timeline chart).
