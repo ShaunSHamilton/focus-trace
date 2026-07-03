@@ -112,12 +112,20 @@ unsafe fn find_url_edit(
         loop {
             if matches!(current.CurrentControlType(), Ok(t) if t == UIA_EditControlTypeId) {
                 if let Ok(unk) = current.GetCurrentPattern(UIA_ValuePatternId) {
-                    if let Ok(provider) = unk.cast::<IValueProvider>() {
-                        if let Ok(val) = provider.Value() {
-                            let s = val.to_string();
-                            if s.contains('.') || s.starts_with("http") || s.starts_with("about:") {
-                                return Some(s);
+                    match unk.cast::<IUIAutomationValuePattern>() {
+                        Ok(pattern) => {
+                            if let Ok(val) = pattern.CurrentValue() {
+                                let s = val.to_string();
+                                if s.contains('.')
+                                    || s.starts_with("http")
+                                    || s.starts_with("about:")
+                                {
+                                    return Some(s);
+                                }
                             }
+                        }
+                        Err(_e) => {
+                            // eprintln!("Error: unable to cast current pattern: {e:?}");
                         }
                     }
                 }
@@ -158,9 +166,10 @@ pub fn extract_profile(
 
     // Primary: --profile-directory flag (present when launched via profile shortcut).
     let prefix = "--profile-directory=";
-    if let Some(dir_name) = cmd.iter().find_map(|arg| {
-        arg.to_str()?.strip_prefix(prefix).map(str::to_string)
-    }) {
+    if let Some(dir_name) = cmd
+        .iter()
+        .find_map(|arg| arg.to_str()?.strip_prefix(prefix).map(str::to_string))
+    {
         eprintln!("[browser::extract_profile] cmdline dir={dir_name:?}");
         let display = resolve_dir(exe_name, &dir_name, cache);
         eprintln!("[browser::extract_profile] -> {display:?} (cmdline)");

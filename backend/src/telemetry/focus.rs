@@ -8,7 +8,12 @@ use sysinfo::System;
 pub type Foreground = (String, Option<String>, Option<String>, Option<String>);
 
 /// Raw foreground info before profile resolution: exe, title, owned cmdline, url.
-pub type ForegroundRaw = (String, Option<String>, Vec<std::ffi::OsString>, Option<String>);
+pub type ForegroundRaw = (
+    String,
+    Option<String>,
+    Vec<std::ffi::OsString>,
+    Option<String>,
+);
 
 /// Tracks the focused (exe, title, profile, url) tuple and when the current span began.
 #[derive(Debug, Default)]
@@ -92,6 +97,7 @@ pub fn foreground_window(system: &System) -> Option<ForegroundRaw> {
     };
 
     let url = super::browser::extract_url(&exe, hwnd);
+    println!("URL: {url:?}");
 
     Some((exe, title, cmd, url))
 }

@@ -2,9 +2,15 @@
 
 ## Unreleased
 
+## [1.4.1]
+
 ### Added
 
 - Focus view breakdown card can now switch between top by title, URL, executable, and browser profile.
+
+### Fixed
+
+- Browser URL extraction now correctly casts the UIA pattern to `IUIAutomationValuePattern` (client-side) instead of `IValueProvider` (provider-side), fixing `E_NOINTERFACE` errors that prevented URLs from being captured.
 
 ### Changed
 
