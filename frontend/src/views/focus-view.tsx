@@ -6,7 +6,7 @@ import { useCommand } from "../hooks/use-command";
 import { COLORS } from "../lib/colors";
 import { formatDuration } from "../lib/format";
 import { appWindowFocus, focusBreakdown, focusByGroup, focusSummary } from "../lib/ipc";
-import { RANGES, rangeBounds, type RangeKey } from "../lib/range";
+import { resolveRangeBounds, type CustomRange, type RangeKey } from "../lib/range";
 import type { FocusDimension, FocusSummaryRow } from "../lib/types";
 
 type GroupBy = "app" | "group";
@@ -14,41 +14,48 @@ type GroupBy = "app" | "group";
 const DIMENSIONS: { value: FocusDimension; label: string; card: string; empty: string }[] = [
   { value: "title", label: "Title", card: "Top window titles", empty: "No window titles recorded in this range." },
   { value: "url", label: "URL", card: "Top URLs", empty: "No URLs recorded in this range." },
+  { value: "domain", label: "Domain", card: "Top domains", empty: "No domains recorded in this range." },
   { value: "exe", label: "Executable", card: "Top executables", empty: "No focus activity in this range." },
   { value: "profile", label: "Profile", card: "Top browser profiles", empty: "No browser profiles recorded in this range." },
 ];
 
 export function FocusView() {
   const [rangeKey, setRangeKey] = useState<RangeKey>("24h");
+  const [custom, setCustom] = useState<CustomRange | undefined>(undefined);
   const [groupBy, setGroupBy] = useState<GroupBy>("app");
   const [dim, setDim] = useState<FocusDimension>("title");
-  const range = RANGES.find((r) => r.key === rangeKey)!;
+  const bounds = resolveRangeBounds(rangeKey, custom);
   const dimMeta = DIMENSIONS.find((d) => d.value === dim)!;
+
+  const selectRange = (k: RangeKey, c?: CustomRange) => {
+    setRangeKey(k);
+    setCustom(c);
+  };
 
   const { data: apps, loading } = useCommand(
     () => {
-      const { from, to } = rangeBounds(range.secs);
+      const { from, to } = bounds;
       return focusSummary(from, to, 30);
     },
-    [rangeKey],
+    [rangeKey, custom],
     { live: true },
   );
 
   const { data: groups, loading: groupsLoading } = useCommand(
     () => {
-      const { from, to } = rangeBounds(range.secs);
+      const { from, to } = bounds;
       return focusByGroup(from, to);
     },
-    [rangeKey],
+    [rangeKey, custom],
     { live: true },
   );
 
   const { data: breakdown, loading: breakdownLoading } = useCommand(
     () => {
-      const { from, to } = rangeBounds(range.secs);
+      const { from, to } = bounds;
       return focusBreakdown(dim, from, to, 25);
     },
-    [rangeKey, dim],
+    [rangeKey, custom, dim],
     { live: true },
   );
 
@@ -65,7 +72,7 @@ export function FocusView() {
       action={
         <div className="flex items-center gap-2">
           <Toggle value={groupBy} onChange={setGroupBy} />
-          <TimeRangeSelector value={rangeKey} onChange={setRangeKey} />
+          <TimeRangeSelector value={rangeKey} custom={custom} onChange={selectRange} />
         </div>
       }
     >
@@ -100,7 +107,7 @@ export function FocusView() {
           )}
           <ul className="flex flex-col gap-2">
             {appRows.map((r) => (
-              <AppFocusRow key={r.appId} row={r} max={appMax} rangeSecs={range.secs} />
+              <AppFocusRow key={r.appId} row={r} max={appMax} from={bounds.from} to={bounds.to} />
             ))}
           </ul>
           {appRows.length > 0 && (
@@ -151,11 +158,13 @@ export function FocusView() {
 function AppFocusRow({
   row,
   max,
-  rangeSecs,
+  from,
+  to,
 }: {
   row: FocusSummaryRow;
   max: number;
-  rangeSecs: number;
+  from: number;
+  to: number;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -173,18 +182,15 @@ function AppFocusRow({
           {formatDuration(row.focusSecs)}
         </span>
       </button>
-      {open && <TitleBreakdown appId={row.appId} rangeSecs={rangeSecs} />}
+      {open && <TitleBreakdown appId={row.appId} from={from} to={to} />}
     </li>
   );
 }
 
-function TitleBreakdown({ appId, rangeSecs }: { appId: number; rangeSecs: number }) {
+function TitleBreakdown({ appId, from, to }: { appId: number; from: number; to: number }) {
   const { data, loading } = useCommand(
-    () => {
-      const { from, to } = rangeBounds(rangeSecs);
-      return appWindowFocus(appId, from, to, 10);
-    },
-    [appId, rangeSecs],
+    () => appWindowFocus(appId, from, to, 10),
+    [appId, from, to],
     { live: true },
   );
 

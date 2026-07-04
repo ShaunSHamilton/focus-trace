@@ -454,11 +454,45 @@ pub fn window_focus_summary(
     Ok(out)
 }
 
+/// Extract the registrable host from a raw address-bar string (e.g. Chrome's
+/// omnibox text). Handles bare hosts (`example.com/path`), scheme-prefixed
+/// URLs, and strips a leading `www.`. Returns `None` for non-http(s) entries
+/// (`chrome://…`, `about:blank`, `file://…`) or unparseable strings.
+fn extract_domain(raw: &str) -> Option<String> {
+    let s = raw.trim();
+    let rest = if let Some(i) = s.find("://") {
+        let scheme = &s[..i];
+        if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+            return None;
+        }
+        &s[i + 3..]
+    } else {
+        if s.contains(':') {
+            // Non-http scheme without "//" (about:, chrome:, file:, edge:, etc.).
+            return None;
+        }
+        s
+    };
+    let host = rest
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .rsplit('@') // strip userinfo, if any
+        .next()
+        .unwrap_or("");
+    let host = host.split(':').next().unwrap_or(host); // strip port
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    if host.is_empty() || !host.contains('.') {
+        return None;
+    }
+    Some(host.to_lowercase())
+}
+
 /// Top focus rows across all apps, grouped by a chosen `dimension`:
-/// `"title"` (window title), `"url"`, `"exe"` (executable), or `"profile"`
-/// (browser profile). Rows without a value for the chosen dimension (e.g. a
-/// non-browser app under `"url"`) are skipped. Color is taken from the group
-/// matcher on the first session seen for each key.
+/// `"title"` (window title), `"url"`, `"domain"` (URL host), `"exe"`
+/// (executable), or `"profile"` (browser profile). Rows without a value for
+/// the chosen dimension (e.g. a non-browser app under `"url"`) are skipped.
+/// Color is taken from the group matcher on the first session seen for each key.
 pub fn focus_breakdown(
     conn: &Connection,
     matcher: &Matcher,
@@ -498,6 +532,10 @@ pub fn focus_breakdown(
             "url" => url
                 .as_ref()
                 .map(|u| (u.clone(), u.clone(), Some(name.clone()))),
+            "domain" => url
+                .as_ref()
+                .and_then(|u| extract_domain(u))
+                .map(|d| (d.clone(), d, Some(name.clone()))),
             "exe" => Some((exe_path.clone(), name.clone(), Some(exe_path.clone()))),
             "profile" => profile
                 .as_ref()

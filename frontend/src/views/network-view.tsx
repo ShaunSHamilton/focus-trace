@@ -9,21 +9,28 @@ import { useCommand } from "../hooks/use-command";
 import { COLORS } from "../lib/colors";
 import { formatBytes } from "../lib/format";
 import { networkHistory, networkTotals } from "../lib/ipc";
-import { RANGES, rangeBounds, type RangeKey } from "../lib/range";
+import { bucketFor, resolveRangeBounds, type CustomRange, type RangeKey } from "../lib/range";
 
 export function NetworkView() {
   const [rangeKey, setRangeKey] = useState<RangeKey>("24h");
-  const range = RANGES.find((r) => r.key === rangeKey)!;
+  const [custom, setCustom] = useState<CustomRange | undefined>(undefined);
+  const bounds = resolveRangeBounds(rangeKey, custom);
+  const bucket = bucketFor(rangeKey, custom);
+
+  const selectRange = (k: RangeKey, c?: CustomRange) => {
+    setRangeKey(k);
+    setCustom(c);
+  };
 
   const { data: totals } = useCommand(() => {
-    const { from, to } = rangeBounds(range.secs);
+    const { from, to } = bounds;
     return networkTotals(from, to);
-  }, [rangeKey]);
+  }, [rangeKey, custom]);
 
   const { data: hist } = useCommand(() => {
-    const { from, to } = rangeBounds(range.secs);
-    return networkHistory(from, to, range.bucket);
-  }, [rangeKey]);
+    const { from, to } = bounds;
+    return networkHistory(from, to, bucket);
+  }, [rangeKey, custom]);
 
   const t = totals ?? {
     wifiInB: 0,
@@ -47,7 +54,7 @@ export function NetworkView() {
   }));
 
   return (
-    <Page title="Network" action={<TimeRangeSelector value={rangeKey} onChange={setRangeKey} />}>
+    <Page title="Network" action={<TimeRangeSelector value={rangeKey} custom={custom} onChange={selectRange} />}>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <StatTile
           label="Wi-Fi total"

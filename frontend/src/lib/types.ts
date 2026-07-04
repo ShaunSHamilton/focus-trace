@@ -98,7 +98,7 @@ export interface WindowFocusRow {
   color: string;
 }
 
-export type FocusDimension = "title" | "url" | "exe" | "profile";
+export type FocusDimension = "title" | "url" | "domain" | "exe" | "profile";
 
 export interface FocusBreakdownRow {
   label: string;

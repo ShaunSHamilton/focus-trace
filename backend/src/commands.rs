@@ -137,7 +137,7 @@ pub fn window_focus_summary(
 }
 
 /// Top focus rows across all apps grouped by `dimension`: "title", "url",
-/// "exe" (executable), or "profile" (browser profile).
+/// "domain" (URL host), "exe" (executable), or "profile" (browser profile).
 #[tauri::command]
 pub fn focus_breakdown(
     state: State<'_, AppState>,

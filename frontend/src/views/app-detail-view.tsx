@@ -8,27 +8,34 @@ import { useCommand } from "../hooks/use-command";
 import { COLORS } from "../lib/colors";
 import { formatBytes, formatDuration, formatPercent } from "../lib/format";
 import { appBrowserProfileFocus, appHistory, appUrlFocus } from "../lib/ipc";
-import { RANGES, rangeBounds, type RangeKey } from "../lib/range";
+import { bucketFor, resolveRangeBounds, type CustomRange, type RangeKey } from "../lib/range";
 import type { AppAggregate } from "../lib/types";
 
 export function AppDetailView({ app, onBack }: { app: AppAggregate; onBack: () => void }) {
   const [rangeKey, setRangeKey] = useState<RangeKey>("1h");
-  const range = RANGES.find((r) => r.key === rangeKey)!;
+  const [custom, setCustom] = useState<CustomRange | undefined>(undefined);
+  const bounds = resolveRangeBounds(rangeKey, custom);
+  const bucket = bucketFor(rangeKey, custom);
+
+  const selectRange = (k: RangeKey, c?: CustomRange) => {
+    setRangeKey(k);
+    setCustom(c);
+  };
 
   const { data, loading } = useCommand(() => {
-    const { from, to } = rangeBounds(range.secs);
-    return appHistory(app.appId, from, to, range.bucket);
-  }, [app.appId, rangeKey]);
+    const { from, to } = bounds;
+    return appHistory(app.appId, from, to, bucket);
+  }, [app.appId, rangeKey, custom]);
 
   const { data: profileData } = useCommand(() => {
-    const { from, to } = rangeBounds(range.secs);
+    const { from, to } = bounds;
     return appBrowserProfileFocus(app.appId, from, to);
-  }, [app.appId, rangeKey]);
+  }, [app.appId, rangeKey, custom]);
 
   const { data: urlData } = useCommand(() => {
-    const { from, to } = rangeBounds(range.secs);
+    const { from, to } = bounds;
     return appUrlFocus(app.appId, from, to);
-  }, [app.appId, rangeKey]);
+  }, [app.appId, rangeKey, custom]);
 
   const points = data ?? [];
   const cpuData = points.map((p) => ({ ts: p.ts, cpu: p.cpuPct }));
@@ -52,7 +59,7 @@ export function AppDetailView({ app, onBack }: { app: AppAggregate; onBack: () =
           )}
         </span>
       }
-      action={<TimeRangeSelector value={rangeKey} onChange={setRangeKey} />}
+      action={<TimeRangeSelector value={rangeKey} custom={custom} onChange={selectRange} />}
     >
       <p className="mb-4 -mt-2 max-w-3xl truncate text-[11px] text-neutral-600">{app.exePath}</p>
 
