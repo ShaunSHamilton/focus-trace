@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## [1.6.0]
+
+### Added
+
+- Report view: build an activity report for any time range with selectable sections, session columns, and group filters, then copy or download it as CSV, Markdown, or JSON.
+- Summarize a report via a configurable LLM HTTP endpoint (URL, headers, request-body template, and response path), set up in Settings and defaulting to a local Ollama instance.
+
 ## [1.4.1]
 
 ### Added

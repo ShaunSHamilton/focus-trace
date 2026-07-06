@@ -8,6 +8,7 @@ import { DashboardsView } from "./views/dashboards-view";
 import { FocusView } from "./views/focus-view";
 import { GroupsView } from "./views/groups-view";
 import { NetworkView } from "./views/network-view";
+import { ReportView } from "./views/report-view";
 import { SettingsView } from "./views/settings-view";
 
 export function App() {
@@ -32,6 +33,7 @@ export function App() {
       {view === "network" && <NetworkView />}
       {view === "focus" && <FocusView />}
       {view === "groups" && <GroupsView />}
+      {view === "report" && <ReportView />}
       {view === "settings" && <SettingsView />}
     </AppLayout>
   );

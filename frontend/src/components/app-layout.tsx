@@ -7,6 +7,7 @@ export type ViewName =
   | "network"
   | "focus"
   | "groups"
+  | "report"
   | "settings";
 
 const NAV: { name: ViewName; label: string; icon: string }[] = [
@@ -16,6 +17,7 @@ const NAV: { name: ViewName; label: string; icon: string }[] = [
   { name: "network", label: "Network", icon: "↯" },
   { name: "focus", label: "Focus", icon: "◎" },
   { name: "groups", label: "Groups", icon: "◫" },
+  { name: "report", label: "Report", icon: "⎙" },
   { name: "settings", label: "Settings", icon: "⚙" },
 ];
 

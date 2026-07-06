@@ -3,8 +3,14 @@ import { Card } from "../components/card";
 import { Page } from "../components/page";
 import { UpdateChecker } from "../components/update-checker";
 import { useCommand } from "../hooks/use-command";
-import { getTrackingConfig, restartApp, setTrackingConfig } from "../lib/ipc";
-import type { TrackingConfig } from "../lib/types";
+import {
+  getReportLlmConfig,
+  getTrackingConfig,
+  restartApp,
+  setReportLlmConfig,
+  setTrackingConfig,
+} from "../lib/ipc";
+import type { ReportLlmConfig, TrackingConfig } from "../lib/types";
 
 export function SettingsView() {
   const { data, reload } = useCommand(getTrackingConfig, []);
@@ -120,8 +126,155 @@ export function SettingsView() {
         </button>
       </div>
 
+      <ReportLlmCard />
+
       <UpdateChecker />
     </Page>
+  );
+}
+
+// Defaults target a local Ollama instance (no auth). Swap the model for whatever
+// `ollama list` shows; for a cloud API replace the URL, add auth headers, and
+// adjust the body/response path.
+const LLM_EXAMPLE = {
+  url: "http://localhost:11434/api/chat",
+  extraHeaders: "",
+  bodyTemplate:
+    '{\n  "model": "llama3.2",\n  "stream": false,\n  "messages": [\n    { "role": "user", "content": "{{prompt}}\\n\\n{{content}}" }\n  ]\n}',
+  responsePath: "/message/content",
+};
+
+function ReportLlmCard() {
+  const { data, reload } = useCommand(getReportLlmConfig, []);
+  const [cfg, setCfg] = useState<ReportLlmConfig | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState<string | undefined>();
+
+  useEffect(() => {
+    if (data) setCfg(data);
+  }, [data]);
+
+  if (!cfg) return null;
+
+  const patch = (p: Partial<ReportLlmConfig>) => setCfg({ ...cfg, ...p });
+
+  const save = async () => {
+    setSaving(true);
+    setStatus(undefined);
+    try {
+      await setReportLlmConfig(cfg);
+      await reload();
+      setStatus("Saved.");
+    } catch (e) {
+      setStatus(`Error: ${String(e)}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Card
+      title="Report LLM endpoint"
+      className="mt-4"
+      action={
+        <div className="flex items-center gap-3">
+          {status && <span className="text-xs text-neutral-400">{status}</span>}
+          <button
+            onClick={save}
+            disabled={saving}
+            className="rounded-lg border border-[#262626] px-3 py-1.5 text-sm text-neutral-200 hover:bg-[#1c1c1c] disabled:opacity-50"
+          >
+            {saving ? "Saving…" : "Save endpoint"}
+          </button>
+        </div>
+      }
+    >
+      <p className="mb-3 text-xs text-neutral-500">
+        Used by the Report view's “Summarize” action. The request runs from the backend. The report
+        (Markdown) replaces <code className="text-neutral-400">{"{{content}}"}</code> and your prompt
+        replaces <code className="text-neutral-400">{"{{prompt}}"}</code> in the body template (both
+        JSON-escaped). Note: your activity data is sent to whatever endpoint you configure here.
+      </p>
+      <div className="flex flex-col gap-3">
+        <TextField
+          label="Endpoint URL"
+          value={cfg.url}
+          placeholder={LLM_EXAMPLE.url}
+          onChange={(v) => patch({ url: v })}
+        />
+        <TextArea
+          label="Headers (one per line, Name: Value)"
+          value={cfg.extraHeaders}
+          placeholder="(none for local Ollama)\nAuthorization: Bearer sk-... (for a cloud API)"
+          rows={2}
+          onChange={(v) => patch({ extraHeaders: v })}
+        />
+        <TextArea
+          label="Request body template (JSON with {{prompt}} / {{content}})"
+          value={cfg.bodyTemplate}
+          placeholder={LLM_EXAMPLE.bodyTemplate}
+          rows={6}
+          onChange={(v) => patch({ bodyTemplate: v })}
+        />
+        <TextField
+          label="Response path (JSON pointer; empty = raw response)"
+          value={cfg.responsePath}
+          placeholder={LLM_EXAMPLE.responsePath}
+          onChange={(v) => patch({ responsePath: v })}
+        />
+      </div>
+    </Card>
+  );
+}
+
+function TextField({
+  label,
+  value,
+  placeholder,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  placeholder?: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-xs text-neutral-400">{label}</span>
+      <input
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full rounded-lg border border-[#262626] bg-[#0f0f0f] px-2.5 py-1.5 text-sm text-neutral-200 outline-none focus:border-[#3b82f6]"
+      />
+    </label>
+  );
+}
+
+function TextArea({
+  label,
+  value,
+  placeholder,
+  rows,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  placeholder?: string;
+  rows: number;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-xs text-neutral-400">{label}</span>
+      <textarea
+        value={value}
+        placeholder={placeholder}
+        rows={rows}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full rounded-lg border border-[#262626] bg-[#0f0f0f] px-2.5 py-1.5 font-mono text-xs text-neutral-200 outline-none focus:border-[#3b82f6]"
+      />
+    </label>
   );
 }
 

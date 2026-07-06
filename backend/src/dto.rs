@@ -243,6 +243,23 @@ pub struct DayFocus {
     pub focus_secs: i64,
 }
 
+/// One individual focus session over a range, with its owning app and assigned
+/// group. Backs the downloadable activity report (per-session rows).
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionDetailRow {
+    pub started_at: i64,
+    pub ended_at: i64,
+    pub duration: i64,
+    pub app_name: String,
+    pub exe_path: String,
+    pub title: String,
+    pub url: Option<String>,
+    pub browser_profile: Option<String>,
+    pub group_name: String,
+    pub group_color: String,
+}
+
 // ── Custom dashboards ─────────────────────────────────────────────────────────
 
 /// One panel on a dashboard: a data `kind` + `chart_type` placed in a grid cell.

@@ -1,6 +1,6 @@
 [package]
 name = "app-view"
-version = "1.5.0"
+version = "1.6.0"
 description = "Track and monitor PC applications: focus time, CPU, memory, and network usage."
 authors = ["Shaun Hamilton"]
 edition = "2024"
@@ -27,6 +27,12 @@ rusqlite = { version = "0.40", features = ["bundled"] }
 regex = "1"
 sysinfo = "0.39"
 tauri-plugin-updater = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-clipboard-manager = "2"
+# HTTP client for the user-configured report-summary LLM endpoint. rustls (not
+# native OpenSSL) keeps the Windows arm64 native build clean, matching rusqlite's
+# `bundled` rationale above.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [

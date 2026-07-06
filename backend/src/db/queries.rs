@@ -4,7 +4,7 @@ use crate::dto::{
     AppAggregate, BrowserProfileRow, Dashboard, DayFocus, FocusBreakdownRow, FocusFilterOptions,
     FocusGroup, FocusGroupInput, FocusGroupRule, FocusGroupSummaryRow, FocusSummaryRow, FocusTimeline,
     FocusTimelinePoint, FocusTimelineSeries, MetricPoint, NetPoint, NetTotals, Panel, PanelInput,
-    TitleFocusRow, UrlRow, WindowFocusRow,
+    SessionDetailRow, TitleFocusRow, UrlRow, WindowFocusRow,
 };
 use crate::error::Error;
 use crate::focus_groups::Matcher;
@@ -569,6 +569,64 @@ pub fn focus_breakdown(
         .collect();
     out.sort_by(|a, b| b.focus_secs.cmp(&a.focus_secs));
     out.truncate(limit as usize);
+    Ok(out)
+}
+
+/// Individual focus sessions over [from, to], newest first, each tagged with the
+/// owning app and its assigned group (via `matcher`; "Ungrouped" if unmatched).
+/// Bounded by `limit` for the downloadable activity report.
+pub fn focus_sessions_detail(
+    conn: &Connection,
+    matcher: &Matcher,
+    from: i64,
+    to: i64,
+    limit: i64,
+) -> Result<Vec<SessionDetailRow>, Error> {
+    let mut stmt = conn.prepare(
+        "SELECT f.started_at, f.ended_at, f.duration, a.name, a.exe_path,
+                COALESCE(w.title, '(no title)'), f.browser_profile, f.url
+         FROM focus_sessions f
+         JOIN apps a ON a.id = f.app_id
+         LEFT JOIN window_titles w ON w.id = f.title_id
+         WHERE f.started_at BETWEEN ?1 AND ?2
+         ORDER BY f.started_at DESC
+         LIMIT ?3",
+    )?;
+
+    let rows = stmt.query_map(params![from, to, limit], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, i64>(1)?,
+            r.get::<_, i64>(2)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, String>(4)?,
+            r.get::<_, String>(5)?,
+            r.get::<_, Option<String>>(6)?,
+            r.get::<_, Option<String>>(7)?,
+        ))
+    })?;
+
+    let mut out = Vec::new();
+    for row in rows {
+        let (started_at, ended_at, duration, app_name, exe_path, title, browser_profile, url) = row?;
+        let (group_name, group_color) = matcher
+            .assign(&app_name, &title, browser_profile.as_deref(), url.as_deref())
+            .map(|(_, n, c)| (n.to_string(), c.to_string()))
+            .unwrap_or_else(|| (UNGROUPED.1.to_string(), UNGROUPED.2.to_string()));
+
+        out.push(SessionDetailRow {
+            started_at,
+            ended_at,
+            duration,
+            app_name,
+            exe_path,
+            title,
+            url,
+            browser_profile,
+            group_name,
+            group_color,
+        });
+    }
     Ok(out)
 }
 

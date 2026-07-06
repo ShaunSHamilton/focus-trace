@@ -20,6 +20,8 @@ import type {
   NetPoint,
   NetTotals,
   PanelInput,
+  ReportLlmConfig,
+  SessionDetailRow,
   TitleFocusRow,
   TrackingConfig,
   UrlRow,
@@ -89,6 +91,23 @@ export const focusTimeline = (
 
 export const focusByDay = (from: number, to: number) =>
   invoke<DayFocus[]>("focus_by_day", { from, to });
+
+// ── Activity report ─────────────────────────────────────────────────────────
+
+export const focusSessionsDetail = (from: number, to: number, limit?: number) =>
+  invoke<SessionDetailRow[]>("focus_sessions_detail", { from, to, limit });
+
+export const saveTextFile = (path: string, contents: string) =>
+  invoke<void>("save_text_file", { path, contents });
+
+export const getReportLlmConfig = () =>
+  invoke<ReportLlmConfig>("get_report_llm_config");
+
+export const setReportLlmConfig = (config: ReportLlmConfig) =>
+  invoke<void>("set_report_llm_config", { config });
+
+export const summarizeReport = (reportText: string, prompt?: string) =>
+  invoke<string>("summarize_report", { reportText, prompt });
 
 // ── Focus groups ────────────────────────────────────────────────────────────
 

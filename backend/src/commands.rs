@@ -4,10 +4,12 @@ use crate::db::queries;
 use crate::dto::{
     AppAggregate, BrowserProfileRow, Dashboard, DayFocus, FocusBreakdownRow, FocusFilterOptions,
     FocusGroup, FocusGroupInput, FocusGroupSummaryRow, FocusSummaryRow, FocusTimeline, LiveSnapshot,
-    MetricPoint, NetPoint, NetTotals, PanelInput, TitleFocusRow, UrlRow, WindowFocusRow,
+    MetricPoint, NetPoint, NetTotals, PanelInput, SessionDetailRow, TitleFocusRow, UrlRow,
+    WindowFocusRow,
 };
 use crate::error::Error;
 use crate::focus_groups::Matcher;
+use crate::report_llm::{self, ReportLlmConfig};
 use crate::settings::TrackingConfig;
 use crate::state::AppState;
 use crate::util;
@@ -175,6 +177,20 @@ pub fn focus_by_day(
     queries::focus_by_day(&conn, from, to)
 }
 
+/// Individual focus sessions over a range (newest first), each tagged with its
+/// assigned group — backs the downloadable activity report.
+#[tauri::command]
+pub fn focus_sessions_detail(
+    state: State<'_, AppState>,
+    from: i64,
+    to: i64,
+    limit: Option<i64>,
+) -> Result<Vec<SessionDetailRow>, Error> {
+    let conn = state.db.lock().unwrap();
+    let matcher = Matcher::build(&queries::list_focus_groups(&conn)?);
+    queries::focus_sessions_detail(&conn, &matcher, from, to, limit.unwrap_or(5000))
+}
+
 // ── Focus groups ──────────────────────────────────────────────────────────────
 
 #[tauri::command]
@@ -259,6 +275,52 @@ pub fn save_panels(
 ) -> Result<(), Error> {
     let mut conn = state.db.lock().unwrap();
     queries::replace_panels(&mut conn, dashboard_id, &panels)
+}
+
+/// Write `contents` to `path` (an absolute path the user chose via the save
+/// dialog). Kept in the backend so writes bypass the fs-plugin path scope.
+#[tauri::command]
+pub fn save_text_file(path: String, contents: String) -> Result<(), Error> {
+    std::fs::write(&path, contents).map_err(|e| {
+        Error::new(
+            crate::error::ErrorKind::FS,
+            format!("failed to write {path}: {e}"),
+            "Could not save the file.",
+        )
+    })
+}
+
+// ── Report LLM endpoint ─────────────────────────────────────────────────────
+
+#[tauri::command]
+pub fn get_report_llm_config(state: State<'_, AppState>) -> Result<ReportLlmConfig, Error> {
+    let conn = state.db.lock().unwrap();
+    ReportLlmConfig::load(&conn)
+}
+
+#[tauri::command]
+pub fn set_report_llm_config(
+    state: State<'_, AppState>,
+    config: ReportLlmConfig,
+) -> Result<(), Error> {
+    let conn = state.db.lock().unwrap();
+    config.save(&conn)
+}
+
+/// Send an assembled report to the user-configured LLM endpoint and return the
+/// extracted summary. Reads config under the lock, then makes the HTTP call
+/// without holding it.
+#[tauri::command]
+pub async fn summarize_report(
+    state: State<'_, AppState>,
+    report_text: String,
+    prompt: Option<String>,
+) -> Result<String, Error> {
+    let cfg = {
+        let conn = state.db.lock().unwrap();
+        ReportLlmConfig::load(&conn)?
+    };
+    report_llm::summarize(&cfg, &report_text, prompt.as_deref()).await
 }
 
 #[tauri::command]

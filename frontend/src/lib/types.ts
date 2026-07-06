@@ -215,3 +215,25 @@ export interface TrackingConfig {
   ignoreExes: string[];
   forceTrackExes: string[];
 }
+
+/** One individual focus session for the downloadable activity report. */
+export interface SessionDetailRow {
+  startedAt: number;
+  endedAt: number;
+  duration: number;
+  appName: string;
+  exePath: string;
+  title: string;
+  url: string | null;
+  browserProfile: string | null;
+  groupName: string;
+  groupColor: string;
+}
+
+/** User-configured generic LLM endpoint used to summarize a report. */
+export interface ReportLlmConfig {
+  url: string;
+  extraHeaders: string; // newline-delimited "Name: Value" lines
+  bodyTemplate: string; // raw JSON body with {{content}} / {{prompt}} placeholders
+  responsePath: string; // JSON pointer to the summary text; empty = raw body
+}

@@ -17,6 +17,7 @@ mod db;
 mod dto;
 mod error;
 mod focus_groups;
+mod report_llm;
 mod settings;
 mod state;
 mod telemetry;
@@ -26,6 +27,8 @@ mod util;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
             commands::restart_app,
             commands::hide_window,
@@ -42,6 +45,11 @@ pub fn run() {
             commands::focus_breakdown,
             commands::focus_timeline,
             commands::focus_by_day,
+            commands::focus_sessions_detail,
+            commands::save_text_file,
+            commands::get_report_llm_config,
+            commands::set_report_llm_config,
+            commands::summarize_report,
             commands::list_focus_groups,
             commands::save_focus_groups,
             commands::focus_filter_options,

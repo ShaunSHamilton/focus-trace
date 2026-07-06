@@ -47,6 +47,16 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
+impl From<reqwest::Error> for Error {
+    fn from(value: reqwest::Error) -> Self {
+        Self {
+            debug: value.to_string(),
+            user: "An HTTP request failed.".to_string(),
+            kind: ErrorKind::Request,
+        }
+    }
+}
+
 #[cfg(windows)]
 impl From<windows::core::Error> for Error {
     fn from(value: windows::core::Error) -> Self {
