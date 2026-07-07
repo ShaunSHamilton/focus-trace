@@ -65,8 +65,31 @@ pub fn run() {
         ])
         .setup(setup)
         .on_window_event(on_window_event)
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app_handle, event| {
+            // Flush the open focus span so the final session of a run isn't lost.
+            if matches!(event, tauri::RunEvent::Exit) {
+                flush_open_focus(app_handle);
+            }
+        });
+}
+
+/// Close and persist the tracker's open span (called on app exit).
+fn flush_open_focus(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let now = util::now_unix();
+    let Some(f) = util::lock_ok(&state.collectors).focus.finish(now) else {
+        return;
+    };
+    let row = util::lock_ok(&state.open_focus_row).take();
+    if row.is_none() && f.duration <= 0 {
+        return;
+    }
+    let mut conn = util::lock_ok(&state.db);
+    if let Err(e) = db::queries::finalize_focus(&mut conn, row, &f) {
+        eprintln!("focus flush failed: {e}");
+    }
 }
 
 fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
@@ -108,6 +131,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         }),
         last_snapshot: Mutex::new(None),
         config: RwLock::new(config),
+        open_focus_row: Mutex::new(None),
     });
 
     let handle = app.handle().clone();
@@ -128,6 +152,8 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// Background telemetry loop: collect → persist → cache → emit, once per tick.
+/// Each tick runs under `catch_unwind` so a stray panic can't silently kill
+/// recording for the rest of the session.
 fn poll_loop(handle: AppHandle, poll_secs: u64) {
     // Initialize COM for UI Automation (MTA allows CoCreateInstance on this thread).
     #[cfg(windows)]
@@ -140,72 +166,80 @@ fn poll_loop(handle: AppHandle, poll_secs: u64) {
 
     loop {
         std::thread::sleep(Duration::from_secs(poll_secs));
-        let now = util::now_unix();
-        let state = handle.state::<AppState>();
-
-        // 1. Collect (blocking syscalls). Build a plain Snapshot, then drop the lock.
-        let snapshot = {
-            let mut c = state.collectors.lock().unwrap();
-            c.system.refresh_processes(ProcessesToUpdate::All, true);
-            let cfg = state.config.read().unwrap().clone();
-            let apps = telemetry::process::aggregate(&c.system, &cfg);
-            // Two-step: get raw foreground (releases system borrow), then resolve profile.
-            let fg_raw = telemetry::focus::foreground_window(&c.system);
-            let fg: Option<telemetry::focus::Foreground> = fg_raw.map(|(exe, title, cmd, url)| {
-                let profile = telemetry::browser::extract_profile(&exe, &cmd, &mut c.browser_profiles);
-                (exe, title, profile, url)
-            });
-            let finished = c.focus.update(fg.clone(), now);
-            if let Some(ref f) = finished {
-                eprintln!(
-                    "[poll] finished focus: exe={} profile={:?} url={:?} dur={}s",
-                    f.exe_path, f.browser_profile, f.url, f.duration
-                );
-            }
-            let (focused_exe, focused_title) = match fg {
-                Some((exe, title, _profile, _url)) => (Some(exe), title),
-                None => (None, None),
-            };
-            let net = telemetry::network::read_and_diff(&mut c.net);
-            telemetry::Snapshot {
-                ts: now,
-                apps,
-                net,
-                focused_exe,
-                focused_title,
-                finished_focus: finished,
-            }
-        };
-
-        // 2. Persist (one transaction) and build the live payload.
-        let live = {
-            let mut conn = state.db.lock().unwrap();
-            match db::queries::persist_tick(&mut conn, &snapshot, poll_secs as i64) {
-                Ok((ids, focused)) => {
-                    Some(telemetry::build_live_snapshot(&snapshot, &ids, focused))
-                }
-                Err(e) => {
-                    eprintln!("persist_tick failed: {e}");
-                    None
-                }
-            }
-        };
-
-        // 3. Cache + emit.
-        if let Some(live) = live {
-            *state.last_snapshot.lock().unwrap() = Some(live.clone());
-            let _ = handle.emit("telemetry-update", &live);
+        let tick = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            poll_tick(&handle, poll_secs, &mut last_day)
+        }));
+        if tick.is_err() {
+            eprintln!("poll tick panicked; continuing");
         }
+    }
+}
 
-        // 4. Daily rollup + prune at UTC midnight rollover.
-        let today = util::utc_midnight(now);
-        if today != last_day {
-            last_day = today;
-            let retention = state.config.read().unwrap().raw_retention_days as i64;
-            let mut conn = state.db.lock().unwrap();
-            if let Err(e) = db::queries::rollup_and_prune(&mut conn, retention, now) {
-                eprintln!("daily rollup failed: {e}");
+/// One telemetry tick: collect → persist → cache → emit.
+fn poll_tick(handle: &AppHandle, poll_secs: u64, last_day: &mut i64) {
+    let now = util::now_unix();
+    let state = handle.state::<AppState>();
+
+    // 1. Collect (blocking syscalls). Build a plain Snapshot, then drop the lock.
+    let snapshot = {
+        let mut c = util::lock_ok(&state.collectors);
+        c.system.refresh_processes(ProcessesToUpdate::All, true);
+        let cfg = util::read_ok(&state.config).clone();
+        let apps = telemetry::process::aggregate(&c.system, &cfg);
+        // Two-step: get raw foreground (releases system borrow), then resolve profile.
+        let fg_raw = telemetry::focus::foreground_window(&c.system);
+        let fg: Option<telemetry::focus::Foreground> = fg_raw.map(|(exe, title, cmd, url)| {
+            let profile = telemetry::browser::extract_profile(&exe, &cmd, &mut c.browser_profiles);
+            (exe, title, profile, url)
+        });
+        let finished = c.focus.update(fg.clone(), now);
+        let open_focus = c.focus.current(now);
+        let (focused_exe, focused_title) = match fg {
+            Some((exe, title, _profile, _url)) => (Some(exe), title),
+            None => (None, None),
+        };
+        let net = telemetry::network::read_and_diff(&mut c.net);
+        telemetry::Snapshot {
+            ts: now,
+            apps,
+            net,
+            focused_exe,
+            focused_title,
+            finished_focus: finished,
+            open_focus,
+        }
+    };
+
+    // 2. Persist (one transaction) and build the live payload.
+    let live = {
+        let open_row = *util::lock_ok(&state.open_focus_row);
+        let mut conn = util::lock_ok(&state.db);
+        match db::queries::persist_tick(&mut conn, &snapshot, poll_secs as i64, open_row) {
+            Ok((ids, focused, open_row)) => {
+                *util::lock_ok(&state.open_focus_row) = open_row;
+                Some(telemetry::build_live_snapshot(&snapshot, &ids, focused))
             }
+            Err(e) => {
+                eprintln!("persist_tick failed: {e}");
+                None
+            }
+        }
+    };
+
+    // 3. Cache + emit.
+    if let Some(live) = live {
+        *util::lock_ok(&state.last_snapshot) = Some(live.clone());
+        let _ = handle.emit("telemetry-update", &live);
+    }
+
+    // 4. Daily rollup + prune at UTC midnight rollover.
+    let today = util::utc_midnight(now);
+    if today != *last_day {
+        *last_day = today;
+        let retention = util::read_ok(&state.config).raw_retention_days as i64;
+        let mut conn = util::lock_ok(&state.db);
+        if let Err(e) = db::queries::rollup_and_prune(&mut conn, retention, now) {
+            eprintln!("daily rollup failed: {e}");
         }
     }
 }

@@ -23,4 +23,6 @@ pub struct AppState {
     pub collectors: Mutex<Collectors>,
     pub last_snapshot: Mutex<Option<LiveSnapshot>>,
     pub config: RwLock<TrackingConfig>,
+    /// Session-row id of the open (checkpointed) focus span, if any.
+    pub open_focus_row: Mutex<Option<i64>>,
 }

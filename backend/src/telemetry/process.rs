@@ -17,6 +17,11 @@ fn windows_dir_lower() -> &'static str {
     })
 }
 
+/// Whether an exe path lives under the Windows directory (shell/system exe).
+pub fn is_system_exe(exe_path: &str) -> bool {
+    exe_path.to_lowercase().starts_with(windows_dir_lower())
+}
+
 struct Acc {
     name: String,
     is_system: bool,
@@ -30,7 +35,6 @@ struct Acc {
 /// Fold all live processes into per-exe aggregates, applying the tracking
 /// filter. `system` must already have been refreshed at least twice (for CPU).
 pub fn aggregate(system: &System, config: &TrackingConfig) -> Vec<AppMetric> {
-    let windir = windows_dir_lower();
     let mut by_exe: HashMap<String, Acc> = HashMap::new();
 
     for proc in system.processes().values() {
@@ -38,7 +42,7 @@ pub fn aggregate(system: &System, config: &TrackingConfig) -> Vec<AppMetric> {
             continue; // can't identify (kernel/system idle, access denied)
         };
         let exe_path = exe.to_string_lossy().into_owned();
-        let is_system = exe_path.to_lowercase().starts_with(windir);
+        let is_system = is_system_exe(&exe_path);
 
         if !config.should_track(&exe_path, is_system) {
             continue;

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## [1.6.1]
+
+### Fixed
+
+- Focus sessions on exes excluded from resource tracking (File Explorer, Alt-Tab/Start shell surfaces, UWP frame hosts, other `C:\Windows` processes) were silently dropped at persist time; the app row is now created on demand so all focus time is recorded.
+- A single unresolvable foreground tick (mid-switch, just-launched, or access-denied process) no longer chops the current focus span; it only closes after two consecutive misses.
+- The in-progress focus span is now checkpointed to the database every tick and flushed on app exit, so a crash loses at most one poll interval (previously the entire open span, and always the final session of a run) and "today so far" views include the current session.
+- A panic in the telemetry poll thread no longer silently stops all recording; ticks are isolated and the loop continues.
+- The live focused-app id now resolves for apps outside the current tick's process aggregate.
+
+### Changed
+
+- Removed leftover debug prints from the poll loop, URL/profile extraction, and filter-option queries.
+
 ## [1.6.0]
 
 ### Added

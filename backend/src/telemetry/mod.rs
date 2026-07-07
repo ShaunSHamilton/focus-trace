@@ -51,6 +51,8 @@ pub struct Snapshot {
     pub focused_exe: Option<String>,
     pub focused_title: Option<String>,
     pub finished_focus: Option<FinishedFocus>,
+    /// The still-open span (checkpointed each tick so a crash loses ≤ one tick).
+    pub open_focus: Option<FinishedFocus>,
 }
 
 /// Project a collected `Snapshot` into the serializable live payload, using the

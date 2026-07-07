@@ -143,14 +143,115 @@ pub fn upsert_window_title(conn: &Connection, app_id: i64, title: &str) -> Resul
     Ok(id)
 }
 
+/// Resolve the app id for a focus span, inserting the app row if the exe was
+/// never aggregated (shell/system processes excluded from resource tracking).
+/// Focus attribution must not depend on the resource-tracking filter, or every
+/// span on an untracked exe silently vanishes.
+fn focus_app_id(
+    tx: &Connection,
+    exe_path: &str,
+    ids: &HashMap<String, i64>,
+    now: i64,
+) -> Result<i64, Error> {
+    if let Some(&id) = ids.get(exe_path) {
+        return Ok(id);
+    }
+    if let Some(id) = lookup_app_id(tx, exe_path)? {
+        return Ok(id);
+    }
+    let name = std::path::Path::new(exe_path)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| exe_path.to_string());
+    let is_system = crate::telemetry::process::is_system_exe(exe_path);
+    upsert_app(tx, exe_path, &name, is_system, now)
+}
+
+/// Insert or extend the session row for a focus span (per-tick checkpoint or
+/// final write) and credit `app_usage.total_focus_secs` with the duration
+/// delta since the row's last write. Returns the row id.
+fn write_focus_span(
+    tx: &Connection,
+    row: Option<i64>,
+    f: &crate::telemetry::FinishedFocus,
+    ids: &HashMap<String, i64>,
+    now: i64,
+) -> Result<i64, Error> {
+    let app_id = focus_app_id(tx, &f.exe_path, ids, now)?;
+    tx.execute(
+        "INSERT OR IGNORE INTO app_usage(app_id) VALUES(?1)",
+        params![app_id],
+    )?;
+
+    let (row_id, prev_duration) = match row {
+        Some(id) => {
+            let prev: i64 = tx.query_row(
+                "SELECT duration FROM focus_sessions WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )?;
+            tx.execute(
+                "UPDATE focus_sessions SET ended_at = ?2, duration = ?3 WHERE id = ?1",
+                params![id, f.ended_at, f.duration],
+            )?;
+            (id, prev)
+        }
+        None => {
+            let title_id = match &f.title {
+                Some(t) if !t.is_empty() => Some(upsert_window_title(tx, app_id, t)?),
+                _ => None,
+            };
+            tx.execute(
+                "INSERT INTO focus_sessions
+                 (app_id, started_at, ended_at, duration, title_id, browser_profile, url)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    app_id,
+                    f.started_at,
+                    f.ended_at,
+                    f.duration,
+                    title_id,
+                    f.browser_profile,
+                    f.url
+                ],
+            )?;
+            (tx.last_insert_rowid(), 0)
+        }
+    };
+    let delta = (f.duration - prev_duration).max(0);
+    if delta > 0 {
+        tx.execute(
+            "UPDATE app_usage SET total_focus_secs = total_focus_secs + ?1 WHERE app_id = ?2",
+            params![delta, app_id],
+        )?;
+    }
+    Ok(row_id)
+}
+
+/// Finalize a focus span outside the poll tick (app exit): extend its
+/// checkpointed row when `row` is `Some`, else insert it whole.
+pub fn finalize_focus(
+    conn: &mut Connection,
+    row: Option<i64>,
+    f: &crate::telemetry::FinishedFocus,
+) -> Result<(), Error> {
+    let tx = conn.transaction()?;
+    write_focus_span(&tx, row, f, &HashMap::new(), f.ended_at)?;
+    tx.commit()?;
+    Ok(())
+}
+
 /// Persist one tick atomically: upsert apps, insert resource + network samples,
-/// accumulate run/focus totals, record any finished focus session. Returns the
-/// exe→id map (for building the live snapshot) and the focused app's id.
+/// accumulate run/focus totals, finalize any finished focus session and
+/// checkpoint the open one. `open_row` is the open span's session-row id from
+/// the previous tick. Returns the exe→id map (for building the live snapshot),
+/// the focused app's id, and the open span's row id for the next tick.
 pub fn persist_tick(
     conn: &mut Connection,
     snap: &Snapshot,
     poll_secs: i64,
-) -> Result<(HashMap<String, i64>, Option<i64>), Error> {
+    open_row: Option<i64>,
+) -> Result<(HashMap<String, i64>, Option<i64>, Option<i64>), Error> {
     let tx = conn.transaction()?;
     let mut ids: HashMap<String, i64> = HashMap::new();
 
@@ -198,37 +299,31 @@ pub fn persist_tick(
         )?;
     }
 
+    // Focus: finalize the span that just ended, then checkpoint the open one.
+    let mut open_row = open_row;
     if let Some(f) = &snap.finished_focus {
-        let id = match ids.get(&f.exe_path) {
-            Some(&id) => Some(id),
-            None => lookup_app_id(&tx, &f.exe_path)?,
-        };
-        if let Some(id) = id {
-            let title_id = match &f.title {
-                Some(t) if !t.is_empty() => Some(upsert_window_title(&tx, id, t)?),
-                _ => None,
-            };
-            tx.execute(
-                "INSERT INTO focus_sessions
-                 (app_id, started_at, ended_at, duration, title_id, browser_profile, url)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![id, f.started_at, f.ended_at, f.duration, title_id, f.browser_profile, f.url],
-            )?;
-            tx.execute(
-                "INSERT OR IGNORE INTO app_usage(app_id) VALUES(?1)",
-                params![id],
-            )?;
-            tx.execute(
-                "UPDATE app_usage SET total_focus_secs = total_focus_secs + ?1 WHERE app_id = ?2",
-                params![f.duration, id],
-            )?;
+        write_focus_span(&tx, open_row.take(), f, &ids, snap.ts)?;
+    }
+    if let Some(f) = &snap.open_focus {
+        // A span born this tick has duration 0; its first checkpoint next tick
+        // inserts the row (matches the old behavior for one-tick sessions).
+        if f.duration > 0 {
+            open_row = Some(write_focus_span(&tx, open_row, f, &ids, snap.ts)?);
         }
+    } else {
+        open_row = None;
     }
 
-    let focused_app_id = snap.focused_exe.as_ref().and_then(|e| ids.get(e).copied());
+    let focused_app_id = match snap.focused_exe.as_ref() {
+        Some(e) => match ids.get(e).copied() {
+            Some(id) => Some(id),
+            None => lookup_app_id(&tx, e)?,
+        },
+        None => None,
+    };
 
     tx.commit()?;
-    Ok((ids, focused_app_id))
+    Ok((ids, focused_app_id, open_row))
 }
 
 // ── Historical reads ──────────────────────────────────────────────────────────
@@ -910,11 +1005,6 @@ pub fn focus_filter_options(conn: &Connection) -> Result<FocusFilterOptions, Err
     )?;
     let urls = collect(urls_stmt.query_map([], |r| r.get::<_, String>(0))?)?;
 
-    eprintln!(
-        "[queries::focus_filter_options] exes={} titles={} browser_profiles={} urls={}",
-        exes.len(), titles.len(), browser_profiles.len(), urls.len()
-    );
-    eprintln!("[queries::focus_filter_options] browser_profiles={browser_profiles:?}");
     Ok(FocusFilterOptions { exes, titles, browser_profiles, urls })
 }
 

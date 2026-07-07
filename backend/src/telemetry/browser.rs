@@ -170,19 +170,13 @@ pub fn extract_profile(
         .iter()
         .find_map(|arg| arg.to_str()?.strip_prefix(prefix).map(str::to_string))
     {
-        eprintln!("[browser::extract_profile] cmdline dir={dir_name:?}");
-        let display = resolve_dir(exe_name, &dir_name, cache);
-        eprintln!("[browser::extract_profile] -> {display:?} (cmdline)");
-        return Some(display);
+        return Some(resolve_dir(exe_name, &dir_name, cache));
     }
 
     // Fallback: read profile.last_used from Local State. Chrome updates this field
     // whenever a profile window receives focus, so it reflects the active profile.
     let dir_name = read_last_used_dir(exe_name)?;
-    eprintln!("[browser::extract_profile] last_used dir={dir_name:?}");
-    let display = resolve_dir(exe_name, &dir_name, cache);
-    eprintln!("[browser::extract_profile] -> {display:?} (last_used)");
-    Some(display)
+    Some(resolve_dir(exe_name, &dir_name, cache))
 }
 
 /// Resolve a profile directory name (e.g. "Profile 1") to its display name
