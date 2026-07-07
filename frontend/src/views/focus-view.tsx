@@ -7,6 +7,7 @@ import { COLORS } from "../lib/colors";
 import { formatDuration } from "../lib/format";
 import { appWindowFocus, focusBreakdown, focusByGroup, focusSummary } from "../lib/ipc";
 import { resolveRangeBounds, type CustomRange, type RangeKey } from "../lib/range";
+import { useUiState } from "../lib/ui-state";
 import type { FocusDimension, FocusSummaryRow } from "../lib/types";
 
 type GroupBy = "app" | "group";
@@ -20,17 +21,14 @@ const DIMENSIONS: { value: FocusDimension; label: string; card: string; empty: s
 ];
 
 export function FocusView() {
-  const [rangeKey, setRangeKey] = useState<RangeKey>("24h");
-  const [custom, setCustom] = useState<CustomRange | undefined>(undefined);
-  const [groupBy, setGroupBy] = useState<GroupBy>("app");
-  const [dim, setDim] = useState<FocusDimension>("title");
+  const { state, setFocus } = useUiState();
+  const { rangeKey, custom, groupBy, dim } = state.focus;
   const bounds = resolveRangeBounds(rangeKey, custom);
   const dimMeta = DIMENSIONS.find((d) => d.value === dim)!;
 
-  const selectRange = (k: RangeKey, c?: CustomRange) => {
-    setRangeKey(k);
-    setCustom(c);
-  };
+  const selectRange = (k: RangeKey, c?: CustomRange) => setFocus({ rangeKey: k, custom: c });
+  const setGroupBy = (v: GroupBy) => setFocus({ groupBy: v });
+  const setDim = (v: FocusDimension) => setFocus({ dim: v });
 
   const { data: apps, loading } = useCommand(
     () => {

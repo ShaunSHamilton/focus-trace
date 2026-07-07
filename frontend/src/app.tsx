@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { AppLayout, type ViewName } from "./components/app-layout";
 import type { AppAggregate } from "./lib/types";
+import { useUiState } from "./lib/ui-state";
 import { AppDetailView } from "./views/app-detail-view";
 import { AppListView } from "./views/app-list-view";
 import { DashboardView } from "./views/dashboard-view";
@@ -12,9 +13,12 @@ import { ReportView } from "./views/report-view";
 import { SettingsView } from "./views/settings-view";
 
 export function App() {
-  const [view, setView] = useState<ViewName>("dashboard");
+  const { state, ready, setView } = useUiState();
   const [selectedApp, setSelectedApp] = useState<AppAggregate | null>(null);
 
+  if (!ready) return null;
+
+  const view = state.view;
   const navigate = (v: ViewName) => {
     setSelectedApp(null);
     setView(v);

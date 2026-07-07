@@ -30,6 +30,10 @@ import type {
 
 export const restartApp = () => invoke<void>("restart_app");
 
+export const getUiState = () => invoke<string | null>("get_ui_state");
+
+export const setUiState = (json: string) => invoke<void>("set_ui_state", { json });
+
 export const liveSnapshot = () => invoke<LiveSnapshot | null>("live_snapshot");
 
 export const listApps = (windowSecs?: number) =>

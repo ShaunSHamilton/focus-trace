@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## [1.7.0]
+
+### Added
+
+- The current view and each view's filter selections (time range, group-by, dimension, report options, app-list sort) now persist across navigation and app restarts.
+
 ## [1.6.1]
 
 ### Fixed

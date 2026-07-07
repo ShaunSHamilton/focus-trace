@@ -323,6 +323,20 @@ pub async fn summarize_report(
     report_llm::summarize(&cfg, &report_text, prompt.as_deref()).await
 }
 
+/// Last-used view + per-view filter selections, stored as an opaque JSON blob
+/// the frontend owns the shape of.
+#[tauri::command]
+pub fn get_ui_state(state: State<'_, AppState>) -> Result<Option<String>, Error> {
+    let conn = state.db.lock().unwrap();
+    queries::get_config(&conn, "ui_state")
+}
+
+#[tauri::command]
+pub fn set_ui_state(state: State<'_, AppState>, json: String) -> Result<(), Error> {
+    let conn = state.db.lock().unwrap();
+    queries::set_config(&conn, "ui_state", &json)
+}
+
 #[tauri::command]
 pub fn get_tracking_config(state: State<'_, AppState>) -> Result<TrackingConfig, Error> {
     Ok(state.config.read().unwrap().clone())

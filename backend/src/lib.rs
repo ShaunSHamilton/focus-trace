@@ -62,6 +62,8 @@ pub fn run() {
             commands::save_panels,
             commands::get_tracking_config,
             commands::set_tracking_config,
+            commands::get_ui_state,
+            commands::set_ui_state,
         ])
         .setup(setup)
         .on_window_event(on_window_event)

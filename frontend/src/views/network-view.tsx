@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Card } from "../components/card";
 import { DonutChart } from "../components/charts/donut-chart";
 import { TimeSeriesArea } from "../components/charts/time-series-area";
@@ -10,17 +9,15 @@ import { COLORS } from "../lib/colors";
 import { formatBytes } from "../lib/format";
 import { networkHistory, networkTotals } from "../lib/ipc";
 import { bucketFor, resolveRangeBounds, type CustomRange, type RangeKey } from "../lib/range";
+import { useUiState } from "../lib/ui-state";
 
 export function NetworkView() {
-  const [rangeKey, setRangeKey] = useState<RangeKey>("24h");
-  const [custom, setCustom] = useState<CustomRange | undefined>(undefined);
+  const { state, setNetwork } = useUiState();
+  const { rangeKey, custom } = state.network;
   const bounds = resolveRangeBounds(rangeKey, custom);
   const bucket = bucketFor(rangeKey, custom);
 
-  const selectRange = (k: RangeKey, c?: CustomRange) => {
-    setRangeKey(k);
-    setCustom(c);
-  };
+  const selectRange = (k: RangeKey, c?: CustomRange) => setNetwork({ rangeKey: k, custom: c });
 
   const { data: totals } = useCommand(() => {
     const { from, to } = bounds;

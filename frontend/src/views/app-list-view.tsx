@@ -1,10 +1,10 @@
-import { useState } from "react";
 import { Page } from "../components/page";
 import { useCommand } from "../hooks/use-command";
 import { COLORS } from "../lib/colors";
 import { formatBytes, formatDateTime, formatDuration, formatPercent } from "../lib/format";
 import { listApps } from "../lib/ipc";
 import type { AppAggregate } from "../lib/types";
+import { useUiState } from "../lib/ui-state";
 
 type SortKey = "name" | "totalFocusSecs" | "totalRunSecs" | "avgCpuPct" | "avgMemBytes" | "lastSeen";
 
@@ -19,8 +19,9 @@ const COLUMNS: { key: SortKey; label: string; numeric: boolean }[] = [
 
 export function AppListView({ onSelect }: { onSelect: (a: AppAggregate) => void }) {
   const { data, loading, error } = useCommand(() => listApps(), []);
-  const [sort, setSort] = useState<SortKey>("totalFocusSecs");
-  const [asc, setAsc] = useState(false);
+  const { state, setAppList } = useUiState();
+  const sort = state.appList.sort as SortKey;
+  const asc = state.appList.asc;
 
   const rows = [...(data ?? [])].sort((a, b) => {
     let cmp: number;
@@ -30,11 +31,8 @@ export function AppListView({ onSelect }: { onSelect: (a: AppAggregate) => void 
   });
 
   const toggle = (k: SortKey) => {
-    if (k === sort) setAsc((v) => !v);
-    else {
-      setSort(k);
-      setAsc(k === "name");
-    }
+    if (k === sort) setAppList({ asc: !asc });
+    else setAppList({ sort: k, asc: k === "name" });
   };
 
   return (

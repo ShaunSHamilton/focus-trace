@@ -24,6 +24,7 @@ import {
   type ReportFormat,
   type ReportInput,
 } from "../lib/report";
+import { useUiState } from "../lib/ui-state";
 
 const SESSION_LIMIT = 5000;
 
@@ -33,17 +34,17 @@ const FORMATS: { value: ReportFormat; label: string }[] = [
   { value: "json", label: "JSON" },
 ];
 
-export function ReportView() {
-  const [rangeKey, setRangeKey] = useState<RangeKey>("24h");
-  const [custom, setCustom] = useState<CustomRange | undefined>(undefined);
-  const bounds = resolveRangeBounds(rangeKey, custom);
+const DEFAULT_ENABLED_COLS = SESSION_COLUMNS.filter((c) => c.default).map((c) => c.key);
 
-  const [enabledCols, setEnabledCols] = useState<Set<string>>(
-    () => new Set(SESSION_COLUMNS.filter((c) => c.default).map((c) => c.key)),
+export function ReportView() {
+  const { state, setReport } = useUiState();
+  const { rangeKey, custom, format } = state.report;
+  const sections = state.report.sections;
+  const enabledCols = new Set(
+    state.report.enabledCols.length > 0 ? state.report.enabledCols : DEFAULT_ENABLED_COLS,
   );
-  const [sections, setSections] = useState({ byApp: true, byGroup: true, sessions: true });
-  const [format, setFormat] = useState<ReportFormat>("csv");
-  const [excludedGroups, setExcludedGroups] = useState<Set<string>>(new Set());
+  const excludedGroups = new Set(state.report.excludedGroups);
+  const bounds = resolveRangeBounds(rangeKey, custom);
 
   const [status, setStatus] = useState<string | undefined>();
   const [summary, setSummary] = useState<string | undefined>();
@@ -52,10 +53,10 @@ export function ReportView() {
     "Summarize this activity report: highlight where time went and any notable patterns.",
   );
 
-  const selectRange = (k: RangeKey, c?: CustomRange) => {
-    setRangeKey(k);
-    setCustom(c);
-  };
+  const selectRange = (k: RangeKey, c?: CustomRange) => setReport({ rangeKey: k, custom: c });
+  const setFormat = (v: ReportFormat) => setReport({ format: v });
+  const setSections = (updater: (s: typeof sections) => typeof sections) =>
+    setReport({ sections: updater(sections) });
 
   const { data: sessions } = useCommand(
     () => focusSessionsDetail(bounds.from, bounds.to, SESSION_LIMIT),
@@ -105,19 +106,17 @@ export function ReportView() {
     [bounds.from, bounds.to, filteredSessions, byApp, byGroup, columns, sections, truncated],
   );
 
-  const toggleCol = (key: string) =>
-    setEnabledCols((prev) => {
-      const next = new Set(prev);
-      next.has(key) ? next.delete(key) : next.add(key);
-      return next;
-    });
+  const toggleCol = (key: string) => {
+    const next = new Set(enabledCols);
+    next.has(key) ? next.delete(key) : next.add(key);
+    setReport({ enabledCols: [...next] });
+  };
 
-  const toggleGroup = (name: string) =>
-    setExcludedGroups((prev) => {
-      const next = new Set(prev);
-      next.has(name) ? next.delete(name) : next.add(name);
-      return next;
-    });
+  const toggleGroup = (name: string) => {
+    const next = new Set(excludedGroups);
+    next.has(name) ? next.delete(name) : next.add(name);
+    setReport({ excludedGroups: [...next] });
+  };
 
   const flash = (msg: string) => {
     setStatus(msg);
