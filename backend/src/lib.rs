@@ -29,6 +29,10 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .invoke_handler(tauri::generate_handler![
             commands::restart_app,
             commands::hide_window,
@@ -64,6 +68,8 @@ pub fn run() {
             commands::set_tracking_config,
             commands::get_ui_state,
             commands::set_ui_state,
+            commands::get_start_on_boot,
+            commands::set_start_on_boot,
         ])
         .setup(setup)
         .on_window_event(on_window_event)

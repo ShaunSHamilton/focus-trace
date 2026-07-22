@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Settings: toggle to start Focus Trace when Windows starts, defaulting to off.
+
 ## [1.7.0]
 
 ### Added

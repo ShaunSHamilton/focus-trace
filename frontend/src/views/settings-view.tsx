@@ -5,9 +5,11 @@ import { UpdateChecker } from "../components/update-checker";
 import { useCommand } from "../hooks/use-command";
 import {
   getReportLlmConfig,
+  getStartOnBoot,
   getTrackingConfig,
   restartApp,
   setReportLlmConfig,
+  setStartOnBoot,
   setTrackingConfig,
 } from "../lib/ipc";
 import type { ReportLlmConfig, TrackingConfig } from "../lib/types";
@@ -126,6 +128,8 @@ export function SettingsView() {
         </button>
       </div>
 
+      <StartupCard />
+
       <ReportLlmCard />
 
       <UpdateChecker />
@@ -143,6 +147,43 @@ const LLM_EXAMPLE = {
     '{\n  "model": "llama3.2",\n  "stream": false,\n  "messages": [\n    { "role": "user", "content": "{{prompt}}\\n\\n{{content}}" }\n  ]\n}',
   responsePath: "/message/content",
 };
+
+function StartupCard() {
+  const { data, reload } = useCommand(getStartOnBoot, []);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+
+  const toggle = async (checked: boolean) => {
+    setPending(true);
+    setError(undefined);
+    try {
+      await setStartOnBoot(checked);
+      await reload();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <Card title="Startup" className="mt-4">
+      <label className="flex items-center justify-between py-2">
+        <span className="text-sm">
+          Start Focus Trace when Windows starts
+          {error && <span className="block text-xs text-red-400">{error}</span>}
+        </span>
+        <input
+          type="checkbox"
+          checked={data ?? false}
+          disabled={data === undefined || pending}
+          onChange={(e) => toggle(e.target.checked)}
+          className="h-4 w-4 accent-[#4f9dff]"
+        />
+      </label>
+    </Card>
+  );
+}
 
 function ReportLlmCard() {
   const { data, reload } = useCommand(getReportLlmConfig, []);

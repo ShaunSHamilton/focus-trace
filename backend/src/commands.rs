@@ -354,3 +354,21 @@ pub fn set_tracking_config(
     *state.config.write().unwrap() = config;
     Ok(())
 }
+
+#[tauri::command]
+pub fn get_start_on_boot(app: tauri::AppHandle) -> Result<bool, Error> {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().map_err(|e| {
+        crate::error::Error::new(crate::error::ErrorKind::Tauri, e.to_string(), &e.to_string())
+    })
+}
+
+#[tauri::command]
+pub fn set_start_on_boot(app: tauri::AppHandle, enabled: bool) -> Result<(), Error> {
+    use tauri_plugin_autostart::ManagerExt;
+    let manager = app.autolaunch();
+    let res = if enabled { manager.enable() } else { manager.disable() };
+    res.map_err(|e| {
+        crate::error::Error::new(crate::error::ErrorKind::Tauri, e.to_string(), &e.to_string())
+    })
+}

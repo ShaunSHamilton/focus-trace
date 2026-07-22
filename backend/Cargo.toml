@@ -29,6 +29,7 @@ sysinfo = "0.39"
 tauri-plugin-updater = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-clipboard-manager = "2"
+tauri-plugin-autostart = "2"
 # HTTP client for the user-configured report-summary LLM endpoint. rustls (not
 # native OpenSSL) keeps the Windows arm64 native build clean, matching rusqlite's
 # `bundled` rationale above.

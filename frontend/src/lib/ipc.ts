@@ -153,3 +153,8 @@ export const getTrackingConfig = () =>
 
 export const setTrackingConfig = (config: TrackingConfig) =>
   invoke<void>("set_tracking_config", { config });
+
+export const getStartOnBoot = () => invoke<boolean>("get_start_on_boot");
+
+export const setStartOnBoot = (enabled: boolean) =>
+  invoke<void>("set_start_on_boot", { enabled });
