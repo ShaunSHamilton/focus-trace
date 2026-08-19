@@ -147,6 +147,22 @@ export interface FocusGroupSummaryRow {
   focusSecs: number;
 }
 
+/** One (local day, time-of-day slot, group) cell of the group clock heatmap. */
+export interface GroupClockCell {
+  day: number; // local-midnight day key (unix secs, shifted to local; format as UTC)
+  slot: number; // slot index within the day
+  groupId: number;
+  secs: number;
+}
+
+/** Focus time per group, bucketed by local day x time-of-day slot. */
+export interface GroupClock {
+  slotSecs: number;
+  days: number[];
+  groups: FocusGroupSummaryRow[];
+  cells: GroupClockCell[];
+}
+
 /** Known executables + titles + browser profiles + URLs for autocompleting group rule values. */
 export interface FocusFilterOptions {
   exes: string[];

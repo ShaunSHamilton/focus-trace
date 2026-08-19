@@ -3,7 +3,7 @@
 // option construction here means the React components stay declarative wrappers.
 
 import type { EChartsOption } from "echarts";
-import type { FocusTimeline } from "./types";
+import type { FocusTimeline, GroupClock } from "./types";
 
 // ── Shared dark theme fragments (match the app's #161616 surfaces) ────────────
 
@@ -308,5 +308,151 @@ export function focusTimelineOption(
       areaStyle: { color: colorFor(s.id), opacity: 0.55 },
       data: cumulative.get(s.id)!,
     })),
+  };
+}
+
+// ── Group clock (time-of-day x day heatmap, colored by dominant group) ────────
+
+/** Cell content after collapsing a (day, slot) bucket across groups. */
+interface ClockCell {
+  x: number;
+  y: number;
+  total: number;
+  top: { name: string; color: string; secs: number };
+  parts: { name: string; color: string; secs: number }[];
+}
+
+/** "HH:MM" label for slot index `i` of a `slotSecs`-wide day grid. */
+function slotLabel(i: number, slotSecs: number): string {
+  const mins = (i * slotSecs) / 60;
+  const h = Math.floor(mins / 60) % 24;
+  const m = Math.round(mins % 60);
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+/** Local day key (already shifted to local time) rendered as a short date. */
+function dayLabel(day: number): string {
+  return new Date(day * 1000).toLocaleDateString([], {
+    weekday: "short",
+    month: "numeric",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+/**
+ * Heatmap of which group held focus at each time of day: x = time-of-day slot,
+ * y = day, cell color = the group with the most focus in that slot, cell opacity
+ * = how much of the slot was spent in focus at all.
+ */
+export function groupClockOption(opts: {
+  clock: GroupClock;
+  hidden?: Set<number>;
+  formatDuration: (s: number) => string;
+}): EChartsOption {
+  const { clock, hidden = new Set<number>(), formatDuration } = opts;
+  const slots = Math.max(1, Math.round(86_400 / clock.slotSecs));
+  const meta = new Map(clock.groups.map((g) => [g.groupId, g]));
+
+  // ECharts category axes render bottom-up, so the ascending day list from the
+  // backend puts the most recent day on the top row.
+  const days = [...clock.days];
+  const dayIndex = new Map(days.map((d, i) => [d, i]));
+
+  const byCell = new Map<string, ClockCell>();
+  for (const c of clock.cells) {
+    if (hidden.has(c.groupId)) continue;
+    const y = dayIndex.get(c.day);
+    if (y == null || c.secs <= 0) continue;
+    const g = meta.get(c.groupId);
+    const part = { name: g?.name ?? "Ungrouped", color: g?.color || "#525252", secs: c.secs };
+    const key = `${c.slot}|${y}`;
+    const cell = byCell.get(key);
+    if (!cell) {
+      byCell.set(key, { x: c.slot, y, total: c.secs, top: part, parts: [part] });
+      continue;
+    }
+    cell.total += c.secs;
+    cell.parts.push(part);
+    if (part.secs > cell.top.secs) cell.top = part;
+  }
+
+  const data = [...byCell.values()].map((cell) => {
+    // Faint where the slot was mostly idle, solid where it was fully occupied.
+    const fill = Math.min(1, cell.total / clock.slotSecs);
+    return {
+      value: [cell.x, cell.y, cell.total],
+      itemStyle: { color: cell.top.color, opacity: 0.28 + 0.72 * fill },
+      cell,
+    };
+  });
+
+  // ~6 x-axis labels regardless of slot width.
+  const labelStep = Math.max(1, Math.round(slots / 6));
+
+  return {
+    grid: { left: 8, right: 16, top: 10, bottom: 4, containLabel: true },
+    tooltip: {
+      ...TOOLTIP,
+      trigger: "item",
+      formatter: (p: any) => {
+        const cell: ClockCell | undefined = p.data?.cell;
+        if (!cell) return "";
+        const head = `${dayLabel(days[cell.y])} ${slotLabel(cell.x, clock.slotSecs)}–${slotLabel(
+          cell.x + 1,
+          clock.slotSecs,
+        )}`;
+        const lines = [...cell.parts]
+          .sort((a, b) => b.secs - a.secs)
+          .map(
+            (part) =>
+              `<span style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;background:${part.color}"></span>${part.name} <b>${formatDuration(part.secs)}</b>`,
+          );
+        return [head, ...lines].join("<br/>");
+      },
+    },
+    xAxis: {
+      type: "category",
+      data: Array.from({ length: slots }, (_, i) => slotLabel(i, clock.slotSecs)),
+      axisLine: AXIS_LINE,
+      axisTick: { show: false },
+      splitArea: { show: false },
+      axisLabel: {
+        ...AXIS_LABEL,
+        interval: (i: number) => i % labelStep === 0,
+      },
+    },
+    yAxis: {
+      type: "category",
+      data: days.map(dayLabel),
+      axisLine: AXIS_LINE,
+      axisTick: { show: false },
+      // Faint banding so a row still reads as a row where the day is mostly idle.
+      splitArea: { show: true, areaStyle: { color: ["#1a1a1a", "#141414"] } },
+      axisLabel: AXIS_LABEL,
+    },
+    series: [
+      {
+        // A custom series rather than `heatmap`: heatmap draws nothing without a
+        // visualMap, and a visualMap would map color to value - here the color is
+        // the group identity and only the opacity encodes value.
+        type: "custom",
+        coordinateSystem: "cartesian2d",
+        data,
+        encode: { x: 0, y: 1, tooltip: 2 },
+        renderItem: (params: any, api: any) => {
+          const point = api.coord([api.value(0), api.value(1)]);
+          const band = api.size([1, 1]) as number[];
+          const w = Math.max(1, band[0] - 1);
+          const h = Math.max(6, Math.min(30, band[1] - 3));
+          const item = data[params.dataIndex];
+          return {
+            type: "rect",
+            shape: { x: point[0] - w / 2, y: point[1] - h / 2, width: w, height: h, r: 2 },
+            style: { fill: item.itemStyle.color, opacity: item.itemStyle.opacity },
+          };
+        },
+      },
+    ],
   };
 }

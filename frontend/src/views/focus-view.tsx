@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Card } from "../components/card";
+import { GroupClockCard } from "../components/group-clock-card";
 import { Page } from "../components/page";
 import { TimeRangeSelector } from "../components/time-range-selector";
 import { useCommand } from "../hooks/use-command";
@@ -115,6 +116,8 @@ export function FocusView() {
           )}
         </Card>
       )}
+
+      <GroupClockCard from={bounds.from} to={bounds.to} className="mt-4" />
 
       <Card
         title={dimMeta.card}

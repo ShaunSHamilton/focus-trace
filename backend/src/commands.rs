@@ -3,8 +3,8 @@ use tauri::{AppHandle, State, Window};
 use crate::db::queries;
 use crate::dto::{
     AppAggregate, BrowserProfileRow, Dashboard, DayFocus, FocusBreakdownRow, FocusFilterOptions,
-    FocusGroup, FocusGroupInput, FocusGroupSummaryRow, FocusSummaryRow, FocusTimeline, LiveSnapshot,
-    MetricPoint, NetPoint, NetTotals, PanelInput, SessionDetailRow, TitleFocusRow, UrlRow,
+    FocusGroup, FocusGroupInput, FocusGroupSummaryRow, FocusSummaryRow, FocusTimeline, GroupClock,
+    LiveSnapshot, MetricPoint, NetPoint, NetTotals, PanelInput, SessionDetailRow, TitleFocusRow, UrlRow,
     WindowFocusRow,
 };
 use crate::error::Error;
@@ -238,6 +238,28 @@ pub fn focus_group_timeline(
     let conn = state.db.lock().unwrap();
     let matcher = Matcher::build(&queries::list_focus_groups(&conn)?);
     queries::focus_group_timeline(&conn, &matcher, from, to, bucket_secs.unwrap_or(600))
+}
+
+/// Focus time per group by local day x time-of-day slot (group clock heatmap).
+/// `tz_offset_mins` is minutes east of UTC, so bucketing follows the local clock.
+#[tauri::command]
+pub fn focus_group_clock(
+    state: State<'_, AppState>,
+    from: i64,
+    to: i64,
+    slot_secs: Option<i64>,
+    tz_offset_mins: Option<i64>,
+) -> Result<GroupClock, Error> {
+    let conn = state.db.lock().unwrap();
+    let matcher = Matcher::build(&queries::list_focus_groups(&conn)?);
+    queries::focus_group_clock(
+        &conn,
+        &matcher,
+        from,
+        to,
+        slot_secs.unwrap_or(1_800),
+        tz_offset_mins.unwrap_or(0),
+    )
 }
 
 // ── Custom dashboards ─────────────────────────────────────────────────────────

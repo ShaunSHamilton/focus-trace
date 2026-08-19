@@ -12,12 +12,14 @@ import {
   donutOption,
   focusTimelineOption,
   gaugeOption,
+  groupClockOption,
 } from "./echarts";
 import { COLORS, seriesColor } from "./colors";
 import { formatBytes, formatClock, formatDuration, formatPercent } from "./format";
 import {
   appHistory,
   focusByDay,
+  focusGroupClock,
   focusSummary,
   focusTimeline,
   liveSnapshot,
@@ -27,7 +29,7 @@ import {
 } from "./ipc";
 import { rangeBounds, RANGES, type Range, type RangeKey } from "./range";
 
-export type ChartType = "area" | "bar" | "donut" | "calendar" | "gauge";
+export type ChartType = "area" | "bar" | "donut" | "calendar" | "gauge" | "heatmap";
 
 export const CHART_LABELS: Record<ChartType, string> = {
   area: "Area",
@@ -35,6 +37,7 @@ export const CHART_LABELS: Record<ChartType, string> = {
   donut: "Donut",
   calendar: "Calendar heatmap",
   gauge: "Gauge",
+  heatmap: "Heatmap",
 };
 
 export interface ArgField {
@@ -141,6 +144,26 @@ const KINDS: PanelKind[] = [
         valueFormat: formatDuration,
         color: COLORS.accent,
       });
+    },
+  },
+  {
+    key: "group_clock",
+    label: "Group in focus by time of day",
+    group: "Focus",
+    chartTypes: ["heatmap"],
+    defaultTitle: "Group in focus, by time of day",
+    defaultRange: "7d",
+    live: true,
+    usesRange: true,
+    load: (_a, range) => {
+      const { from, to } = rangeBounds(range.secs);
+      // Coarser slots on longer ranges so cells stay readable.
+      return focusGroupClock(from, to, range.secs > 604_800 ? 3_600 : 1_800);
+    },
+    toOption: (raw) => {
+      const clock = raw as Awaited<ReturnType<typeof focusGroupClock>>;
+      if (!clock.cells.length) return null;
+      return groupClockOption({ clock, formatDuration });
     },
   },
   {

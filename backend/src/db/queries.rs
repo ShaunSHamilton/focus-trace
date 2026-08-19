@@ -3,8 +3,8 @@
 use crate::dto::{
     AppAggregate, BrowserProfileRow, Dashboard, DayFocus, FocusBreakdownRow, FocusFilterOptions,
     FocusGroup, FocusGroupInput, FocusGroupRule, FocusGroupSummaryRow, FocusSummaryRow, FocusTimeline,
-    FocusTimelinePoint, FocusTimelineSeries, MetricPoint, NetPoint, NetTotals, Panel, PanelInput,
-    SessionDetailRow, TitleFocusRow, UrlRow, WindowFocusRow,
+    FocusTimelinePoint, FocusTimelineSeries, GroupClock, GroupClockCell, MetricPoint, NetPoint,
+    NetTotals, Panel, PanelInput, SessionDetailRow, TitleFocusRow, UrlRow, WindowFocusRow,
 };
 use crate::error::Error;
 use crate::focus_groups::Matcher;
@@ -1161,6 +1161,114 @@ pub fn focus_group_timeline(
         bucket_secs: bucket,
         series,
         points,
+    })
+}
+
+/// Focus time per group, bucketed by local day and time-of-day slot — "what was
+/// in focus at this hour". `tz_offset_mins` is minutes east of UTC (the frontend
+/// sends `-new Date().getTimezoneOffset()`), so all bucketing happens in the
+/// user's local clock rather than UTC. Sessions are split across every slot they
+/// overlap, clamped to [from, to].
+pub fn focus_group_clock(
+    conn: &Connection,
+    matcher: &Matcher,
+    from: i64,
+    to: i64,
+    slot_secs: i64,
+    tz_offset_mins: i64,
+) -> Result<GroupClock, Error> {
+    // Slots must tile a day evenly so column indexes line up across days.
+    let slot = if slot_secs > 0 && 86_400 % slot_secs == 0 {
+        slot_secs
+    } else {
+        1_800
+    };
+    let offset = tz_offset_mins * 60;
+
+    let mut stmt = conn.prepare(
+        "SELECT f.started_at, f.ended_at, COALESCE(w.title, '(no title)'), a.name, f.browser_profile, f.url
+         FROM focus_sessions f
+         JOIN apps a ON a.id = f.app_id
+         LEFT JOIN window_titles w ON w.id = f.title_id
+         WHERE f.ended_at >= ?1 AND f.started_at <= ?2",
+    )?;
+
+    let mut cells: HashMap<(i64, i64, i64), i64> = HashMap::new();
+    let mut totals: HashMap<i64, i64> = HashMap::new();
+    let mut meta: HashMap<i64, (String, String)> = HashMap::new();
+
+    let rows = stmt.query_map(params![from, to], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, i64>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, Option<String>>(4)?,
+            r.get::<_, Option<String>>(5)?,
+        ))
+    })?;
+
+    for row in rows {
+        let (started, ended, title, app, profile, url) = row?;
+        let (gid, gname, gcolor) = matcher
+            .assign(&app, &title, profile.as_deref(), url.as_deref())
+            .map(|(id, n, c)| (id, n.to_string(), c.to_string()))
+            .unwrap_or_else(|| (UNGROUPED.0, UNGROUPED.1.to_string(), UNGROUPED.2.to_string()));
+        meta.entry(gid).or_insert((gname, gcolor));
+
+        let s = started.max(from) + offset;
+        let e = ended.min(to) + offset;
+        if e <= s {
+            continue;
+        }
+        // Walk slot boundaries so a session that spans hours (or midnight) lands
+        // in every slot it actually covers.
+        let mut cur = s;
+        while cur < e {
+            let day = cur.div_euclid(86_400) * 86_400;
+            let si = (cur - day) / slot;
+            let slot_end = day + (si + 1) * slot;
+            let seg_end = e.min(slot_end);
+            *cells.entry((day, si, gid)).or_insert(0) += seg_end - cur;
+            *totals.entry(gid).or_insert(0) += seg_end - cur;
+            cur = seg_end;
+        }
+    }
+
+    let mut groups: Vec<FocusGroupSummaryRow> = totals
+        .iter()
+        .map(|(gid, secs)| {
+            let (name, color) = meta.get(gid).cloned().unwrap_or_default();
+            FocusGroupSummaryRow {
+                group_id: *gid,
+                name,
+                color,
+                focus_secs: *secs,
+            }
+        })
+        .collect();
+    groups.sort_by(|a, b| b.focus_secs.cmp(&a.focus_secs));
+
+    // Every local day the range touches, so quiet days still show as empty rows.
+    let first = (from + offset).div_euclid(86_400) * 86_400;
+    let last = (to + offset).div_euclid(86_400) * 86_400;
+    let mut days: Vec<i64> = Vec::new();
+    let mut d = first;
+    while d <= last && days.len() < 400 {
+        days.push(d);
+        d += 86_400;
+    }
+
+    let cells = cells
+        .into_iter()
+        .map(|((day, slot, group_id), secs)| GroupClockCell { day, slot, group_id, secs })
+        .collect::<Vec<_>>();
+
+    Ok(GroupClock {
+        slot_secs: slot,
+        days,
+        groups,
+        cells,
     })
 }
 

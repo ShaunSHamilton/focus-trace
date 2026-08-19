@@ -15,6 +15,7 @@ import type {
   FocusGroupSummaryRow,
   FocusSummaryRow,
   FocusTimeline,
+  GroupClock,
   LiveSnapshot,
   MetricPoint,
   NetPoint,
@@ -125,6 +126,14 @@ export const focusFilterOptions = () =>
 
 export const focusByGroup = (from: number, to: number) =>
   invoke<FocusGroupSummaryRow[]>("focus_by_group", { from, to });
+
+/** Local-clock heatmap data: which group held focus at each time of day. */
+export const focusGroupClock = (
+  from: number,
+  to: number,
+  slotSecs?: number,
+  tzOffsetMins: number = -new Date().getTimezoneOffset(),
+) => invoke<GroupClock>("focus_group_clock", { from, to, slotSecs, tzOffsetMins });
 
 export const focusGroupTimeline = (
   from: number,

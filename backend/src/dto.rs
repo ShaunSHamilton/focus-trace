@@ -235,6 +235,31 @@ pub struct FocusGroupSummaryRow {
     pub focus_secs: i64,
 }
 
+/// One (local day, time-of-day slot, group) cell of the group clock heatmap.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupClockCell {
+    /// Local-midnight day key (unix secs shifted into local time; render as UTC).
+    pub day: i64,
+    /// Slot index within the day (`0..86400/slot_secs`).
+    pub slot: i64,
+    pub group_id: i64,
+    pub secs: i64,
+}
+
+/// Focus time per group, bucketed by local day x time-of-day slot. Backs the
+/// "what was in focus at this time of day" heatmap.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupClock {
+    pub slot_secs: i64,
+    /// Every local day spanned by the range, ascending (may include empty days).
+    pub days: Vec<i64>,
+    /// Groups present in the range, by total focus descending.
+    pub groups: Vec<FocusGroupSummaryRow>,
+    pub cells: Vec<GroupClockCell>,
+}
+
 /// Total focus seconds for one UTC day (for the calendar-heatmap panel).
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]

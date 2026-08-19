@@ -59,6 +59,7 @@ pub fn run() {
             commands::focus_filter_options,
             commands::focus_by_group,
             commands::focus_group_timeline,
+            commands::focus_group_clock,
             commands::list_dashboards,
             commands::create_dashboard,
             commands::rename_dashboard,

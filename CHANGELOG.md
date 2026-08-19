@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Focus view: "Group in focus, by time of day" heatmap - one row per day, one column per 15m/30m/1h slot of the local clock, each cell colored by the group that held focus longest in that slot and faded by how much of the slot went idle. Also available as a dashboard panel ("Group in focus by time of day").
+
 ## [1.8.0]
 
 ### Added
