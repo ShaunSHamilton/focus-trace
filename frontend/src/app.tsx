@@ -6,6 +6,7 @@ import { AppDetailView } from "./views/app-detail-view";
 import { AppListView } from "./views/app-list-view";
 import { DashboardView } from "./views/dashboard-view";
 import { DashboardsView } from "./views/dashboards-view";
+import { DatabaseView } from "./views/database-view";
 import { FocusView } from "./views/focus-view";
 import { GroupsView } from "./views/groups-view";
 import { NetworkView } from "./views/network-view";
@@ -38,6 +39,7 @@ export function App() {
       {view === "focus" && <FocusView />}
       {view === "groups" && <GroupsView />}
       {view === "report" && <ReportView />}
+      {view === "database" && <DatabaseView />}
       {view === "settings" && <SettingsView />}
     </AppLayout>
   );

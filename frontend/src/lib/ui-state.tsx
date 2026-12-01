@@ -25,12 +25,17 @@ type ReportFilters = {
 
 type AppListFilters = { sort: string; asc: boolean };
 
+export type DbTab = "data" | "schema" | "sql";
+
+type DatabaseState = { table?: string; tab: DbTab; pageSize: number; sql: string };
+
 type UiState = {
   view: ViewName;
   focus: FocusFilters;
   network: RangeFilters;
   report: ReportFilters;
   appList: AppListFilters;
+  database: DatabaseState;
 };
 
 const DEFAULT_STATE: UiState = {
@@ -46,6 +51,7 @@ const DEFAULT_STATE: UiState = {
     excludedGroups: [],
   },
   appList: { sort: "totalFocusSecs", asc: false },
+  database: { table: undefined, tab: "data", pageSize: 100, sql: "" },
 };
 
 type UiStateCtx = {
@@ -56,6 +62,7 @@ type UiStateCtx = {
   setNetwork: (patch: Partial<RangeFilters>) => void;
   setReport: (patch: Partial<ReportFilters>) => void;
   setAppList: (patch: Partial<AppListFilters>) => void;
+  setDatabase: (patch: Partial<DatabaseState>) => void;
 };
 
 const Ctx = createContext<UiStateCtx | null>(null);
@@ -71,6 +78,7 @@ function mergeDefaults(parsed: Partial<UiState>): UiState {
       sections: { ...DEFAULT_STATE.report.sections, ...parsed.report?.sections },
     },
     appList: { ...DEFAULT_STATE.appList, ...parsed.appList },
+    database: { ...DEFAULT_STATE.database, ...parsed.database },
   };
 }
 
@@ -106,9 +114,13 @@ export function UiStateProvider({ children }: { children: ReactNode }) {
     setState((s) => ({ ...s, report: { ...s.report, ...patch } }));
   const setAppList = (patch: Partial<AppListFilters>) =>
     setState((s) => ({ ...s, appList: { ...s.appList, ...patch } }));
+  const setDatabase = (patch: Partial<DatabaseState>) =>
+    setState((s) => ({ ...s, database: { ...s.database, ...patch } }));
 
   return (
-    <Ctx.Provider value={{ state, ready, setView, setFocus, setNetwork, setReport, setAppList }}>
+    <Ctx.Provider
+      value={{ state, ready, setView, setFocus, setNetwork, setReport, setAppList, setDatabase }}
+    >
       {children}
     </Ctx.Provider>
   );

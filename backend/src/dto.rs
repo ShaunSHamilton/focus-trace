@@ -331,3 +331,95 @@ pub struct PanelInput {
     pub h: i64,
     pub sort: i64,
 }
+
+// ── Database browser ──────────────────────────────────────────────────────────
+
+/// A user table or view in the app database.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbTable {
+    pub name: String,
+    /// `table` | `view`
+    pub kind: String,
+    pub without_rowid: bool,
+    /// `None` when counting failed (e.g. a broken view).
+    pub row_count: Option<i64>,
+    pub sql: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbColumn {
+    pub cid: i64,
+    pub name: String,
+    pub decl_type: String,
+    pub not_null: bool,
+    pub default_value: Option<String>,
+    /// 1-based position in the PRIMARY KEY; 0 = not part of it.
+    pub pk: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbIndex {
+    pub name: String,
+    pub unique: bool,
+    /// `c` (CREATE INDEX) | `u` (UNIQUE constraint) | `pk` (PRIMARY KEY)
+    pub origin: String,
+    pub columns: Vec<String>,
+    pub sql: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbTableSchema {
+    pub name: String,
+    pub kind: String,
+    pub without_rowid: bool,
+    pub sql: Option<String>,
+    pub key_columns: Vec<String>,
+    pub columns: Vec<DbColumn>,
+    pub indexes: Vec<DbIndex>,
+}
+
+/// One row: `key` identifies it for edits (values of `key_columns`).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbRow {
+    pub key: Vec<serde_json::Value>,
+    pub values: Vec<serde_json::Value>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbRowsPage {
+    pub columns: Vec<String>,
+    pub column_types: Vec<String>,
+    pub key_columns: Vec<String>,
+    pub editable: bool,
+    pub rows: Vec<DbRow>,
+    /// Row count matching the filter (all pages).
+    pub total: i64,
+}
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DbQueryResult {
+    /// Columns of the last row-returning statement (empty if none).
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<serde_json::Value>>,
+    pub rows_affected: u64,
+    pub statements: u32,
+    /// Result set was capped at the row limit.
+    pub truncated: bool,
+    pub elapsed_ms: f64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbInfo {
+    pub path: String,
+    pub size_bytes: u64,
+    pub wal_bytes: u64,
+    pub sqlite_version: String,
+}

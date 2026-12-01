@@ -1,5 +1,12 @@
 // TS mirrors of the Rust DTOs (serde camelCase). See backend/src/dto.rs.
 
+/** Background init progress (backend/src/startup.rs). */
+export interface StartupStatus {
+  stage: string;
+  ready: boolean;
+  error: string | null;
+}
+
 export interface AppSnapshot {
   appId: number;
   name: string;
@@ -252,4 +259,75 @@ export interface ReportLlmConfig {
   extraHeaders: string; // newline-delimited "Name: Value" lines
   bodyTemplate: string; // raw JSON body with {{content}} / {{prompt}} placeholders
   responsePath: string; // JSON pointer to the summary text; empty = raw body
+}
+
+// ── Database browser ────────────────────────────────────────────────────────
+
+/** A SQLite cell. Blobs are not transferred; only their byte length. */
+export type DbValue = null | number | string | { blob: number };
+
+export interface DbInfo {
+  path: string;
+  sizeBytes: number;
+  walBytes: number;
+  sqliteVersion: string;
+}
+
+export interface DbTable {
+  name: string;
+  kind: "table" | "view";
+  withoutRowid: boolean;
+  rowCount: number | null;
+  sql: string | null;
+}
+
+export interface DbColumn {
+  cid: number;
+  name: string;
+  declType: string;
+  notNull: boolean;
+  defaultValue: string | null;
+  /** 1-based PRIMARY KEY position; 0 = not in key. */
+  pk: number;
+}
+
+export interface DbIndex {
+  name: string;
+  unique: boolean;
+  origin: "c" | "u" | "pk";
+  columns: string[];
+  sql: string | null;
+}
+
+export interface DbTableSchema {
+  name: string;
+  kind: "table" | "view";
+  withoutRowid: boolean;
+  sql: string | null;
+  keyColumns: string[];
+  columns: DbColumn[];
+  indexes: DbIndex[];
+}
+
+export interface DbRow {
+  key: DbValue[];
+  values: DbValue[];
+}
+
+export interface DbRowsPage {
+  columns: string[];
+  columnTypes: string[];
+  keyColumns: string[];
+  editable: boolean;
+  rows: DbRow[];
+  total: number;
+}
+
+export interface DbQueryResult {
+  columns: string[];
+  rows: DbValue[][];
+  rowsAffected: number;
+  statements: number;
+  truncated: boolean;
+  elapsedMs: number;
 }

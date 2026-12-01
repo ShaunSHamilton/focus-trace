@@ -1,8 +1,9 @@
 use tauri::{AppHandle, State, Window};
 
-use crate::db::queries;
+use crate::db::{browser, queries};
 use crate::dto::{
-    AppAggregate, BrowserProfileRow, Dashboard, DayFocus, FocusBreakdownRow, FocusFilterOptions,
+    AppAggregate, BrowserProfileRow, Dashboard, DayFocus, DbInfo, DbQueryResult, DbRowsPage,
+    DbTable, DbTableSchema, FocusBreakdownRow, FocusFilterOptions,
     FocusGroup, FocusGroupInput, FocusGroupSummaryRow, FocusSummaryRow, FocusTimeline, GroupClock,
     LiveSnapshot, MetricPoint, NetPoint, NetTotals, PanelInput, SessionDetailRow, TitleFocusRow, UrlRow,
     WindowFocusRow,
@@ -11,8 +12,15 @@ use crate::error::Error;
 use crate::focus_groups::Matcher;
 use crate::report_llm::{self, ReportLlmConfig};
 use crate::settings::TrackingConfig;
+use crate::startup::{Startup, StartupStatus};
 use crate::state::AppState;
 use crate::util;
+
+/// Background init progress; safe to call before `AppState` exists.
+#[tauri::command]
+pub fn startup_status(startup: State<'_, Startup>) -> StartupStatus {
+    startup.get()
+}
 
 #[tauri::command]
 pub fn restart_app(app: AppHandle) {
@@ -393,4 +401,116 @@ pub fn set_start_on_boot(app: tauri::AppHandle, enabled: bool) -> Result<(), Err
     res.map_err(|e| {
         crate::error::Error::new(crate::error::ErrorKind::Tauri, e.to_string(), &e.to_string())
     })
+}
+
+// ── Database browser ──────────────────────────────────────────────────────────
+
+/// Refresh the cached tracking config after a raw write, so edits to
+/// `app_config` / `tracking_rules` apply without a restart (poll interval
+/// excepted: the loop reads it once at startup). Best-effort.
+fn reload_config_cache(state: &AppState, conn: &rusqlite::Connection) {
+    if let Ok(cfg) = TrackingConfig::load(conn) {
+        *state.config.write().unwrap_or_else(std::sync::PoisonError::into_inner) = cfg;
+    }
+}
+
+#[tauri::command]
+pub fn db_info(app: AppHandle) -> Result<DbInfo, Error> {
+    use tauri::Manager;
+    let path = app.path().app_data_dir()?.join(crate::db::DB_FILE);
+    let size = |p: &std::path::Path| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+    let mut wal = path.clone().into_os_string();
+    wal.push("-wal");
+    Ok(DbInfo {
+        size_bytes: size(&path),
+        wal_bytes: size(std::path::Path::new(&wal)),
+        path: path.to_string_lossy().into_owned(),
+        sqlite_version: rusqlite::version().to_string(),
+    })
+}
+
+#[tauri::command]
+pub fn db_tables(state: State<'_, AppState>) -> Result<Vec<DbTable>, Error> {
+    let conn = util::lock_ok(&state.db);
+    browser::list_tables(&conn)
+}
+
+#[tauri::command]
+pub fn db_table_schema(state: State<'_, AppState>, table: String) -> Result<DbTableSchema, Error> {
+    let conn = util::lock_ok(&state.db);
+    browser::table_schema(&conn, &table)
+}
+
+#[tauri::command]
+pub fn db_table_rows(
+    state: State<'_, AppState>,
+    table: String,
+    offset: i64,
+    limit: i64,
+    order_by: Option<String>,
+    desc: Option<bool>,
+    where_clause: Option<String>,
+) -> Result<DbRowsPage, Error> {
+    let conn = util::lock_ok(&state.db);
+    browser::table_rows(
+        &conn,
+        &table,
+        offset,
+        limit,
+        order_by.as_deref(),
+        desc.unwrap_or(false),
+        where_clause.as_deref(),
+    )
+}
+
+#[tauri::command]
+pub fn db_update_cell(
+    state: State<'_, AppState>,
+    table: String,
+    key: Vec<serde_json::Value>,
+    column: String,
+    value: serde_json::Value,
+) -> Result<usize, Error> {
+    let conn = util::lock_ok(&state.db);
+    let n = browser::update_cell(&conn, &table, &key, &column, &value)?;
+    reload_config_cache(&state, &conn);
+    Ok(n)
+}
+
+#[tauri::command]
+pub fn db_insert_row(
+    state: State<'_, AppState>,
+    table: String,
+    values: serde_json::Map<String, serde_json::Value>,
+) -> Result<i64, Error> {
+    let conn = util::lock_ok(&state.db);
+    let id = browser::insert_row(&conn, &table, &values)?;
+    reload_config_cache(&state, &conn);
+    Ok(id)
+}
+
+#[tauri::command]
+pub fn db_delete_rows(
+    state: State<'_, AppState>,
+    table: String,
+    keys: Vec<Vec<serde_json::Value>>,
+) -> Result<usize, Error> {
+    let mut conn = util::lock_ok(&state.db);
+    let n = browser::delete_rows(&mut conn, &table, &keys)?;
+    reload_config_cache(&state, &conn);
+    Ok(n)
+}
+
+#[tauri::command]
+pub fn db_sql_is_readonly(state: State<'_, AppState>, sql: String) -> bool {
+    let conn = util::lock_ok(&state.db);
+    browser::sql_is_readonly(&conn, &sql)
+}
+
+#[tauri::command]
+pub fn db_execute(state: State<'_, AppState>, sql: String) -> Result<DbQueryResult, Error> {
+    let mut conn = util::lock_ok(&state.db);
+    let res = browser::execute_sql(&mut conn, &sql)?;
+    reload_config_cache(&state, &conn);
+    Ok(res)
 }

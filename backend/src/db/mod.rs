@@ -1,9 +1,13 @@
+pub mod browser;
 pub mod queries;
 pub mod schema;
 
 use crate::error::{Error, ErrorKind};
 use rusqlite::Connection;
 use std::path::Path;
+
+/// Database file name inside the app data dir.
+pub const DB_FILE: &str = "app-view.db";
 
 /// Open the embedded SQLite database: ensure the parent dir exists, apply
 /// pragmas, run migrations, and seed config defaults. Returns an open

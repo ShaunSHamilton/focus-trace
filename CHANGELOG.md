@@ -4,7 +4,13 @@
 
 ### Added
 
+- Database page: browse every table and view of the app database with paging, sorting and a raw `WHERE` filter; edit cells inline, insert rows and delete selected rows; inspect columns, indexes and `CREATE` statements; run raw SQL (scripts run in one transaction, writes ask for confirmation).
 - Focus view: "Group in focus, by time of day" heatmap - one row per day, one column per 15m/30m/1h slot of the local clock, each cell colored by the group that held focus longest in that slot and faded by how much of the slot went idle. Also available as a dashboard panel ("Group in focus by time of day").
+- Splash screen during startup showing the current init step (opening database, compacting old data, reading processes), or the error if startup fails.
+
+### Fixed
+
+- Window no longer shows "Not Responding" while starting: database open, migrations and rollup now run off the main thread.
 
 ## [1.8.0]
 

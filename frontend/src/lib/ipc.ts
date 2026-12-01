@@ -7,6 +7,12 @@ import type {
   BrowserProfileRow,
   Dashboard,
   DayFocus,
+  DbInfo,
+  DbQueryResult,
+  DbRowsPage,
+  DbTable,
+  DbTableSchema,
+  DbValue,
   FocusBreakdownRow,
   FocusDimension,
   FocusFilterOptions,
@@ -23,11 +29,14 @@ import type {
   PanelInput,
   ReportLlmConfig,
   SessionDetailRow,
+  StartupStatus,
   TitleFocusRow,
   TrackingConfig,
   UrlRow,
   WindowFocusRow,
 } from "./types";
+
+export const startupStatus = () => invoke<StartupStatus>("startup_status");
 
 export const restartApp = () => invoke<void>("restart_app");
 
@@ -167,3 +176,34 @@ export const getStartOnBoot = () => invoke<boolean>("get_start_on_boot");
 
 export const setStartOnBoot = (enabled: boolean) =>
   invoke<void>("set_start_on_boot", { enabled });
+
+// ── Database browser ──────────────────────────────────────────────────────────
+
+export const dbInfo = () => invoke<DbInfo>("db_info");
+
+export const dbTables = () => invoke<DbTable[]>("db_tables");
+
+export const dbTableSchema = (table: string) =>
+  invoke<DbTableSchema>("db_table_schema", { table });
+
+export const dbTableRows = (args: {
+  table: string;
+  offset: number;
+  limit: number;
+  orderBy?: string;
+  desc?: boolean;
+  whereClause?: string;
+}) => invoke<DbRowsPage>("db_table_rows", args);
+
+export const dbUpdateCell = (table: string, key: DbValue[], column: string, value: DbValue) =>
+  invoke<number>("db_update_cell", { table, key, column, value });
+
+export const dbInsertRow = (table: string, values: Record<string, DbValue>) =>
+  invoke<number>("db_insert_row", { table, values });
+
+export const dbDeleteRows = (table: string, keys: DbValue[][]) =>
+  invoke<number>("db_delete_rows", { table, keys });
+
+export const dbSqlIsReadonly = (sql: string) => invoke<boolean>("db_sql_is_readonly", { sql });
+
+export const dbExecute = (sql: string) => invoke<DbQueryResult>("db_execute", { sql });

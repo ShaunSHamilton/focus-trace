@@ -19,6 +19,7 @@ mod error;
 mod focus_groups;
 mod report_llm;
 mod settings;
+mod startup;
 mod state;
 mod telemetry;
 mod util;
@@ -26,6 +27,7 @@ mod util;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(startup::Startup::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -34,6 +36,7 @@ pub fn run() {
             None,
         ))
         .invoke_handler(tauri::generate_handler![
+            commands::startup_status,
             commands::restart_app,
             commands::hide_window,
             commands::live_snapshot,
@@ -71,6 +74,15 @@ pub fn run() {
             commands::set_ui_state,
             commands::get_start_on_boot,
             commands::set_start_on_boot,
+            commands::db_info,
+            commands::db_tables,
+            commands::db_table_schema,
+            commands::db_table_rows,
+            commands::db_update_cell,
+            commands::db_insert_row,
+            commands::db_delete_rows,
+            commands::db_sql_is_readonly,
+            commands::db_execute,
         ])
         .setup(setup)
         .on_window_event(on_window_event)
@@ -86,7 +98,10 @@ pub fn run() {
 
 /// Close and persist the tracker's open span (called on app exit).
 fn flush_open_focus(app: &AppHandle) {
-    let state = app.state::<AppState>();
+    // Absent if the app exits before background init finished.
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
     let now = util::now_unix();
     let Some(f) = util::lock_ok(&state.collectors).focus.finish(now) else {
         return;
@@ -119,18 +134,48 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         .on_tray_icon_event(on_tray_icon_event)
         .build(app)?;
 
-    // ── Telemetry: open DB, seed state, spawn the poll loop ──────────────────
-    let db_path = app.path().app_data_dir()?.join("app-view.db");
-    let conn = db::init(&db_path)?;
+    // Heavy init runs off the main thread so the window can paint the splash
+    // screen instead of showing "Not Responding".
+    let handle = app.handle().clone();
+    std::thread::spawn(move || match init_backend(&handle) {
+        Ok(poll_secs) => {
+            startup::ready(&handle);
+            poll_loop(handle, poll_secs);
+        }
+        Err(e) => {
+            eprintln!("startup failed: {e}");
+            startup::failed(&handle, e.to_string());
+        }
+    });
+
+    Ok(())
+}
+
+/// Open the DB, roll up old samples, and seed `AppState`. Returns the poll
+/// interval. Runs on a worker thread; the frontend holds off calling commands
+/// that need `AppState` until `startup::ready`.
+fn init_backend(handle: &AppHandle) -> Result<u64, Box<dyn std::error::Error>> {
+    startup::stage(handle, "Opening database…");
+    let db_path = handle.path().app_data_dir()?.join(db::DB_FILE);
+    let mut conn = db::init(&db_path)?;
     let config = TrackingConfig::load(&conn)?;
     let poll_secs = config.poll_secs.max(1);
 
+    // Roll up + prune data left from previous runs before the connection is
+    // shared, so nothing can block on the DB lock meanwhile.
+    startup::stage(handle, "Compacting old data…");
+    let retention = config.raw_retention_days as i64;
+    if let Err(e) = db::queries::rollup_and_prune(&mut conn, retention, util::now_unix()) {
+        eprintln!("startup rollup failed: {e}");
+    }
+
     // First refresh establishes the CPU baseline; the loop's initial sleep
     // provides the gap before the second refresh yields real CPU percentages.
+    startup::stage(handle, "Reading processes…");
     let mut system = System::new();
     system.refresh_processes(ProcessesToUpdate::All, true);
 
-    app.manage(AppState {
+    handle.manage(AppState {
         db: Mutex::new(conn),
         collectors: Mutex::new(Collectors {
             system,
@@ -143,21 +188,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         open_focus_row: Mutex::new(None),
     });
 
-    let handle = app.handle().clone();
-
-    // Roll up + prune any data left from previous runs.
-    {
-        let state = handle.state::<AppState>();
-        let retention = state.config.read().unwrap().raw_retention_days as i64;
-        let mut conn = state.db.lock().unwrap();
-        if let Err(e) = db::queries::rollup_and_prune(&mut conn, retention, util::now_unix()) {
-            eprintln!("startup rollup failed: {e}");
-        }
-    }
-
-    std::thread::spawn(move || poll_loop(handle, poll_secs));
-
-    Ok(())
+    Ok(poll_secs)
 }
 
 /// Background telemetry loop: collect → persist → cache → emit, once per tick.

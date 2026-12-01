@@ -6,6 +6,13 @@ interface CommandError {
   debug?: string;
 }
 
+/** Human message from a rejected IPC call (backend `Error` or plain string). */
+export function errorMessage(e: unknown): string {
+  if (typeof e === "string") return e;
+  const err = e as CommandError | null;
+  return err?.user ?? err?.debug ?? String(e);
+}
+
 interface Options {
   /** Re-run on every `telemetry-update` tick (live views). */
   live?: boolean;
@@ -35,10 +42,7 @@ export function useCommand<T>(fn: () => Promise<T>, deps: unknown[], opts?: Opti
         loaded.current = true;
         setError(undefined);
       })
-      .catch((e: CommandError | string) => {
-        const msg = typeof e === "string" ? e : e.user ?? e.debug ?? "Unknown error";
-        setError(msg);
-      })
+      .catch((e: unknown) => setError(errorMessage(e)))
       .finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
